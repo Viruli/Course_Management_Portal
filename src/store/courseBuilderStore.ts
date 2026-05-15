@@ -19,7 +19,7 @@ const emptyLesson = (): BuilderLesson => ({
   id: uid('lsn'),
   title: '',
   description: '',
-  url: '',
+  youtubeVideoId: null,
   attachments: [],
 });
 

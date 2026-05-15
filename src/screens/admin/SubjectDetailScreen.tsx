@@ -151,7 +151,7 @@ export function SubjectDetailScreen({ route, navigation }: Props) {
                     {lesson.description ? (
                       <Text style={styles.lessonDesc} numberOfLines={1}>{lesson.description}</Text>
                     ) : null}
-                    {lesson.url ? (
+                    {lesson.youtubeVideoId ? (
                       <View style={styles.lessonMeta}>
                         <PlayCircle size={10} color={colors.error} />
                         <Text style={styles.lessonMetaText}>Video</Text>

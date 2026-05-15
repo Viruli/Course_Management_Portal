@@ -327,7 +327,7 @@ function CurriculumLesson({
         <Text style={styles.curLessonStep}>Lesson {index}</Text>
         <Text style={styles.curLessonTitle} numberOfLines={1}>{lesson.title}</Text>
         <View style={styles.curLessonMeta}>
-          {lesson.url ? (
+          {lesson.youtubeVideoId ? (
             <View style={styles.metaChip}>
               <TvMinimalPlay size={10} color={colors.error} />
               <Text style={styles.metaChipText}>Video</Text>

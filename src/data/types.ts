@@ -146,7 +146,7 @@ export interface BuilderLesson {
   id: string;
   title: string;
   description: string;
-  url: string;                       // full video URL (v1.1.0 backend contract)
+  youtubeVideoId: string | null;     // bare 11-char YouTube video ID (v1.2.0 API)
   attachments: BuilderAttachment[];
 }
 

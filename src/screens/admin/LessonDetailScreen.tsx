@@ -1,9 +1,9 @@
-import React, { useMemo } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
-  Image, Linking, Pressable, ScrollView, StyleSheet, Text, View,
+  ActivityIndicator, Image, Linking, Pressable, ScrollView, StyleSheet, Text, View,
 } from 'react-native';
 import {
-  ArrowLeft, TvMinimalPlay, Paperclip,
+  ArrowLeft, TvMinimalPlay, Paperclip, Download,
 } from 'lucide-react-native';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { AppBar } from '../../components/AppBar';
@@ -11,6 +11,9 @@ import { IconBtn } from '../../components/IconBtn';
 import type { Colors } from '../../theme/colors';
 import { useColors, useThemedStyles } from '../../theme/useThemedStyles';
 import type { ApiLesson } from '../../services/subjects';
+import { lessonVideoId } from '../../services/subjects';
+import { getAttachmentDownloadUrl } from '../../services/attachments';
+import { toast } from '../../store/uiStore';
 
 interface Props {
   route: {
@@ -23,31 +26,17 @@ interface Props {
   navigation: any;
 }
 
-function extractYoutubeId(url: string): string | null {
-  if (!url) return null;
-  if (/^[A-Za-z0-9_-]{11}$/.test(url.trim())) return url.trim();
-  const patterns = [
-    /youtu\.be\/([A-Za-z0-9_-]{11})/,
-    /youtube\.com\/watch\?v=([A-Za-z0-9_-]{11})/,
-    /youtube\.com\/embed\/([A-Za-z0-9_-]{11})/,
-    /youtube\.com\/shorts\/([A-Za-z0-9_-]{11})/,
-  ];
-  for (const p of patterns) {
-    const m = url.match(p);
-    if (m) return m[1];
-  }
-  return null;
-}
 
 export function LessonDetailScreen({ route, navigation }: Props) {
   const colors = useColors();
   const styles = useThemedStyles(createStyles);
   const { semesterTitle, subjectTitle, lesson } = route.params;
 
-  const ytId = useMemo(() => extractYoutubeId(lesson.url ?? ''), [lesson.url]);
+  // lessonVideoId reads youtubeVideoId first, then falls back to legacy url field.
+  const ytId = lessonVideoId(lesson);
 
   const openVideo = () => {
-    if (lesson.url) Linking.openURL(lesson.url);
+    if (ytId) Linking.openURL(`https://www.youtube.com/watch?v=${ytId}`);
   };
 
   return (
@@ -67,31 +56,23 @@ export function LessonDetailScreen({ route, navigation }: Props) {
         </View>
 
         {/* Video */}
-        {lesson.url ? (
+        {ytId ? (
           <View style={styles.section}>
             <Text style={styles.sectionLabel}>Video</Text>
-            {ytId ? (
-              <Pressable onPress={openVideo} style={styles.videoCard}>
-                <Image
-                  source={{ uri: `https://img.youtube.com/vi/${ytId}/hqdefault.jpg` }}
-                  style={styles.thumbnail}
-                  resizeMode="cover"
-                />
-                <View style={styles.playOverlay}>
-                  <TvMinimalPlay size={40} color={colors.white} fill={colors.error} />
-                </View>
-                <View style={styles.watchBadge}>
-                  <TvMinimalPlay size={11} color={colors.white} />
-                  <Text style={styles.watchBadgeText}>Watch on YouTube</Text>
-                </View>
-              </Pressable>
-            ) : (
-              // Non-YouTube URL — show as a pressable link
-              <Pressable style={styles.linkCard} onPress={openVideo}>
-                <TvMinimalPlay size={20} color={colors.error} />
-                <Text style={styles.linkUrl} numberOfLines={2}>{lesson.url}</Text>
-              </Pressable>
-            )}
+            <Pressable onPress={openVideo} style={styles.videoCard}>
+              <Image
+                source={{ uri: `https://img.youtube.com/vi/${ytId}/hqdefault.jpg` }}
+                style={styles.thumbnail}
+                resizeMode="cover"
+              />
+              <View style={styles.playOverlay}>
+                <TvMinimalPlay size={40} color={colors.white} fill={colors.error} />
+              </View>
+              <View style={styles.watchBadge}>
+                <TvMinimalPlay size={11} color={colors.white} />
+                <Text style={styles.watchBadgeText}>Watch on YouTube</Text>
+              </View>
+            </Pressable>
           </View>
         ) : (
           <View style={styles.section}>
@@ -110,15 +91,20 @@ export function LessonDetailScreen({ route, navigation }: Props) {
           )}
         </View>
 
-        {/* Attachments — placeholder (lesson attachments require separate fetch) */}
+        {/* Attachments */}
         <View style={styles.section}>
-          <Text style={styles.sectionLabel}>Attachments</Text>
-          <View style={styles.attachPlaceholder}>
-            <Paperclip size={16} color={colors.muted} />
-            <Text style={styles.attachPlaceholderText}>
-              Attachments are managed in the Course Builder.
-            </Text>
-          </View>
+          <Text style={styles.sectionLabel}>
+            Attachments ({lesson.attachmentIds?.length ?? 0})
+          </Text>
+          {(lesson.attachmentIds?.length ?? 0) === 0 ? (
+            <Text style={styles.muted}>No attachments.</Text>
+          ) : (
+            <View style={{ gap: 8 }}>
+              {(lesson.attachmentIds ?? []).map((id, i) => (
+                <AttachmentDownloadRow key={id} attachmentId={id} index={i} />
+              ))}
+            </View>
+          )}
         </View>
 
         {/* Lesson meta */}
@@ -129,6 +115,36 @@ export function LessonDetailScreen({ route, navigation }: Props) {
         </View>
       </ScrollView>
     </ScreenContainer>
+  );
+}
+
+function AttachmentDownloadRow({ attachmentId, index }: { attachmentId: string; index: number }) {
+  const colors = useColors();
+  const styles = useThemedStyles(createStyles);
+  const [loading, setLoading] = useState(false);
+
+  const download = async () => {
+    setLoading(true);
+    try {
+      const r = await getAttachmentDownloadUrl(attachmentId);
+      await Linking.openURL(r.data.downloadUrl);
+    } catch {
+      toast.error('Could not get download link. Try again.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <Pressable style={styles.attachRow} onPress={download} disabled={loading}>
+      {loading
+        ? <ActivityIndicator size="small" color={colors.primary} style={{ width: 18 }} />
+        : <Paperclip size={14} color={colors.primary} />}
+      <Text style={styles.attachName}>
+        {loading ? 'Preparing download…' : `Attachment ${index + 1}`}
+      </Text>
+      {!loading && <Download size={14} color={colors.muted} />}
+    </Pressable>
   );
 }
 
@@ -193,12 +209,14 @@ const createStyles = (colors: Colors) => StyleSheet.create({
   },
   linkUrl: { flex: 1, fontSize: 13, color: colors.bodyGreen, lineHeight: 18 },
 
-  // Attachments placeholder
-  attachPlaceholder: {
-    flexDirection: 'row', alignItems: 'center', gap: 8,
-    padding: 10, borderRadius: 10, backgroundColor: colors.lightGray,
+  // Attachment download row
+  attachRow: {
+    flexDirection: 'row', alignItems: 'center', gap: 10,
+    padding: 12, borderRadius: 12,
+    backgroundColor: colors.lightGray,
   },
-  attachPlaceholderText: { fontSize: 12, color: colors.muted, flex: 1, lineHeight: 16 },
+  attachName: { flex: 1, fontSize: 13, fontWeight: '600', color: colors.primary },
+  attachMeta: { fontSize: 11, color: colors.bodyGreen, marginTop: 2 },
 
   // Meta card
   metaCard: {

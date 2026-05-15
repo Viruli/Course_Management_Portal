@@ -86,11 +86,15 @@ export function CourseViewScreen({ courseId, navigation, onBack, onEdit }: Props
         createdAt:    s.createdAt ?? '',
         updatedAt:    s.updatedAt ?? '',
         subjects: (Array.isArray(s.subjects) ? s.subjects : []).map((sub: any) => ({
-          id:        sub.id,
-          title:     sub.title ?? sub.name ?? '',
-          order:     sub.order ?? sub.sortOrder ?? 0,
-          createdAt: sub.createdAt ?? '',
-          updatedAt: sub.updatedAt ?? '',
+          id:             sub.id,
+          title:          sub.title ?? sub.name ?? '',
+          order:          sub.order ?? sub.sortOrder ?? 0,
+          createdAt:      sub.createdAt ?? '',
+          updatedAt:      sub.updatedAt ?? '',
+          // Preserve optional fields returned by the deployed backend
+          youtubeVideoId: sub.youtubeVideoId ?? null,
+          description:    sub.description ?? '',
+          attachments:    Array.isArray(sub.attachments) ? sub.attachments : [],
         })),
       });
 
@@ -127,17 +131,18 @@ export function CourseViewScreen({ courseId, navigation, onBack, onEdit }: Props
             createdAt: '',
             updatedAt: '',
             lessons:   sub.lessons.map((l, lIdx) => ({
-              id:          l.id,
-              subjectId:   sub.id,
-              courseId:    courseId,
-              semesterId:  sem.id,
-              title:       l.title,
-              description: l.description,
-              url:         l.url,
-              order:       lIdx + 1,
-              deletedAt:   null,
-              createdAt:   '',
-              updatedAt:   '',
+              id:             l.id,
+              subjectId:      sub.id,
+              courseId:       courseId,
+              semesterId:     sem.id,
+              title:          l.title,
+              description:    l.description,
+              youtubeVideoId: l.youtubeVideoId ?? null,
+              attachmentIds:  l.attachments.map((a) => a.id),
+              order:          lIdx + 1,
+              deletedAt:      null,
+              createdAt:      '',
+              updatedAt:      '',
             } as ApiLesson)),
           })),
         }));
@@ -159,11 +164,14 @@ export function CourseViewScreen({ courseId, navigation, onBack, onEdit }: Props
             try {
               const subRes = await listSubjects(sem.id);
               subjects = (subRes.data ?? []).map((s: any) => ({
-                id:        s.id,
-                title:     s.title ?? s.name ?? '',
-                order:     s.order ?? s.sortOrder ?? 0,
-                createdAt: s.createdAt ?? '',
-                updatedAt: s.updatedAt ?? '',
+                id:             s.id,
+                title:          s.title ?? s.name ?? '',
+                order:          s.order ?? s.sortOrder ?? 0,
+                createdAt:      s.createdAt ?? '',
+                updatedAt:      s.updatedAt ?? '',
+                youtubeVideoId: s.youtubeVideoId ?? null,
+                description:    s.description ?? '',
+                attachments:    Array.isArray(s.attachments) ? s.attachments : [],
               }));
             } catch { /* subjects stays empty */ }
           }

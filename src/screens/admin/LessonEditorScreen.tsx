@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
+  ActivityIndicator, Image, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
 } from 'react-native';
 import {
   ArrowLeft, Check, Trash2, Paperclip, TvMinimalPlay, Plus,
@@ -18,7 +18,7 @@ import {
   createLesson,
   updateLesson as apiUpdateLesson,
   deleteLesson as apiDeleteLesson,
-  youtubeIdFromInput,
+  youtubeIdFromInput, lessonVideoId, toYoutubeApiUrl,
 } from '../../services/subjects';
 import {
   uploadAttachment, deleteAttachment as apiDeleteAttachment,
@@ -49,21 +49,38 @@ const attachmentIcon = (kind: BuilderAttachment['kind']) => {
 };
 
 function useDebouncedPatch(lessonId: string | undefined) {
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const timer   = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pending = useRef<Parameters<typeof apiUpdateLesson>[1]>({});
 
+  // On unmount just clear the timer — flush() must be called explicitly before
+  // navigating away so the pending patch isn't silently dropped.
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
 
-  return (patch: Parameters<typeof apiUpdateLesson>[1]) => {
+  const flush = () => {
+    if (timer.current) { clearTimeout(timer.current); timer.current = null; }
+    const body = pending.current;
+    pending.current = {};
+    if (lessonId && Object.keys(body).length > 0) {
+      console.log('[LessonEditor DEBUG] flush pending patch →', body);
+      apiUpdateLesson(lessonId, body).catch((e) => {
+        console.log('[LessonEditor DEBUG] flush PATCH failed →', e?.message);
+      });
+    }
+  };
+
+  const patch = (p: Parameters<typeof apiUpdateLesson>[1]) => {
     if (!lessonId) return;
-    pending.current = { ...pending.current, ...patch };
+    pending.current = { ...pending.current, ...p };
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => {
       const body = pending.current;
       pending.current = {};
+      console.log('[LessonEditor DEBUG] debounce fired →', body);
       apiUpdateLesson(lessonId, body).catch(() => {/* surface via debug panel */});
     }, 600);
   };
+
+  return { patch, flush };
 }
 
 export function LessonEditorScreen({ route, navigation }: Props) {
@@ -87,18 +104,28 @@ export function LessonEditorScreen({ route, navigation }: Props) {
   const isCreateMode = !lesson;
 
   // ── Create-mode local state ───────────────────────────────────────────────
-  const [draft, setDraft] = useState({ title: '', description: '', url: '' });
+  const [draft, setDraft] = useState({ title: '', description: '' });
   const [saving, setSaving] = useState(false);
   const [createError, setCreateError] = useState('');
 
   // ── Edit-mode infrastructure ──────────────────────────────────────────────
   const [uploading, setUploading] = useState(false);
-  const patch = useDebouncedPatch(lessonId);
+  const { patch, flush } = useDebouncedPatch(lessonId);
+
+  // URL input is kept as a full URL string for UX, but stored/sent as a bare
+  // YouTube video ID. Initialise from the lesson's stored ID (edit mode) or
+  // empty (create mode). Falls back to the legacy `url` field for lessons that
+  // were created before the youtubeVideoId migration.
+  const [urlInput, setUrlInput] = useState(() => {
+    if (!lesson) return '';
+    const id = lessonVideoId(lesson);
+    return id ? `https://youtu.be/${id}` : '';
+  });
 
   // The form binds to either the draft (create) or the lesson (edit).
   const formTitle = isCreateMode ? draft.title       : (lesson!.title ?? '');
   const formDesc  = isCreateMode ? draft.description : (lesson!.description ?? '');
-  const formUrl   = isCreateMode ? draft.url         : (lesson!.url ?? '');
+  const formUrl   = urlInput;
 
   const ytId = useMemo(() => youtubeIdFromInput(formUrl), [formUrl]);
 
@@ -121,30 +148,51 @@ export function LessonEditorScreen({ route, navigation }: Props) {
     }
   };
   const onChangeUrl = (v: string) => {
+    setUrlInput(v);
     if (isCreateMode) {
-      setDraft((d) => ({ ...d, url: v }));
       setCreateError('');
     } else {
-      updateLessonLocal(semesterId, subjectId, lessonId!, { url: v });
-      patch({ url: v });
+      if (v.trim() === '') {
+        // User cleared the field — remove the video
+        updateLessonLocal(semesterId, subjectId, lessonId!, { youtubeVideoId: null });
+        patch({ youtubeVideoId: null });
+        console.log('[LessonEditor DEBUG] cleared youtubeVideoId');
+      } else {
+        const id      = youtubeIdFromInput(v);
+        const fullUrl = toYoutubeApiUrl(v) ?? undefined;
+        if (id && fullUrl) {
+          // Only update once we have a valid ID (not mid-typing).
+          // Store the bare ID locally; send the full URL to the API.
+          updateLessonLocal(semesterId, subjectId, lessonId!, { youtubeVideoId: id });
+          patch({ youtubeVideoId: fullUrl });
+          console.log('[LessonEditor DEBUG] youtubeVideoId debounced → id:', id, 'url:', fullUrl);
+        }
+      }
     }
   };
 
   const handleCreateLesson = async () => {
     if (!draft.title.trim()) { setCreateError('Title is required.'); return; }
-    if (!draft.url.trim())   { setCreateError('Video URL is required.'); return; }
     setSaving(true); setCreateError('');
     try {
-      const title       = draft.title.trim();
-      const url         = draft.url.trim();
-      const description = draft.description.trim();
+      const title          = draft.title.trim();
+      const description    = draft.description.trim();
+      // Backend validates youtubeVideoId as a full URL — send the full URL, not the bare ID.
+      const youtubeVideoId = toYoutubeApiUrl(urlInput) ?? undefined;
 
-      const r = await createLesson(subjectId, { title, url, description });
+      console.log('[LessonEditor DEBUG] createLesson payload →', { title, description, youtubeVideoId });
+      const r = await createLesson(subjectId, { title, description, youtubeVideoId });
+      console.log('[LessonEditor DEBUG] createLesson response →', r.data);
 
       // addLesson creates a blank entry; immediately populate it with the
       // actual values so the lesson row in the builder shows the correct title.
       addLesson(semesterId, subjectId, r.data.id);
-      updateLessonLocal(semesterId, subjectId, r.data.id, { title, url, description });
+      updateLessonLocal(semesterId, subjectId, r.data.id, {
+        title,
+        description,
+        // lessonVideoId extracts the bare ID from whatever format the backend returns
+        youtubeVideoId: lessonVideoId(r.data),
+      });
 
       toast.success(`Lesson "${title}" created.`);
       navigation.goBack();   // return to builder — tap the lesson row to edit further
@@ -183,12 +231,33 @@ export function LessonEditorScreen({ route, navigation }: Props) {
       const uploaded = await uploadAttachment(subjectId, {
         uri: asset.uri, name: asset.name, type: mimeType,
       });
+      console.log('[LessonEditor DEBUG] uploaded attachment →', uploaded.data.id, uploaded.data.filename);
+
       addAttachment(semesterId, subjectId, lessonId!, {
         id:   uploaded.data.id,
         name: uploaded.data.filename,
         kind: mimeType.includes('pdf') ? 'pdf' : 'doc',
         size: `${Math.round((asset.size ?? 0) / 1024)} KB`,
       });
+
+      // Read the FRESH store state (not the stale React closure) so concurrent
+      // uploads don't overwrite each other's IDs.
+      const freshLesson = useCourseBuilderStore.getState().course.semesters
+        .find((s) => s.id === semesterId)?.subjects
+        .find((s) => s.id === subjectId)?.lessons
+        .find((l) => l.id === lessonId);
+      console.log('[LessonEditor DEBUG] semesterId:', semesterId, 'subjectId:', subjectId, 'lessonId:', lessonId);
+      console.log('[LessonEditor DEBUG] store attachments after add:', freshLesson ? freshLesson.attachments.length : 'LESSON NOT FOUND IN STORE');
+      const allIds = (freshLesson?.attachments ?? []).map((a) => a.id);
+      console.log('[LessonEditor DEBUG] syncing attachmentIds to lesson →', allIds);
+      try {
+        await apiUpdateLesson(lessonId!, { attachmentIds: allIds });
+        console.log('[LessonEditor DEBUG] attachmentIds synced ✓');
+      } catch (e: any) {
+        console.log('[LessonEditor DEBUG] attachmentIds sync FAILED →', e?.message, e?.code);
+        toast.error('Attachment uploaded but could not link to lesson. Try saving again.');
+      }
+
       toast.success('Attachment uploaded.');
     } catch (err) {
       if (err instanceof ApiError) {
@@ -205,6 +274,16 @@ export function LessonEditorScreen({ route, navigation }: Props) {
     if (isCreateMode) return;
     apiDeleteAttachment(attachmentId).catch(() => {});
     removeAttachment(semesterId, subjectId, lessonId!, attachmentId);
+    // Read fresh store state after removeAttachment to get the correct remaining IDs.
+    const freshLesson = useCourseBuilderStore.getState().course.semesters
+      .find((s) => s.id === semesterId)?.subjects
+      .find((s) => s.id === subjectId)?.lessons
+      .find((l) => l.id === lessonId);
+    const remaining = (freshLesson?.attachments ?? []).map((a) => a.id);
+    console.log('[LessonEditor DEBUG] removing attachment, remaining ids →', remaining);
+    apiUpdateLesson(lessonId!, { attachmentIds: remaining }).catch((e) => {
+      console.log('[LessonEditor DEBUG] attachmentIds sync failed →', e?.message);
+    });
   };
 
   const attachments = lesson?.attachments ?? [];
@@ -213,7 +292,7 @@ export function LessonEditorScreen({ route, navigation }: Props) {
     <ScreenContainer edges={['top']} bg={colors.surface2}>
       <AppBar
         title={isCreateMode ? 'New lesson' : (lesson!.title || 'Lesson')}
-        leading={<IconBtn onPress={() => navigation.goBack()}><ArrowLeft size={20} color={colors.primary} /></IconBtn>}
+        leading={<IconBtn onPress={() => { flush(); navigation.goBack(); }}><ArrowLeft size={20} color={colors.primary} /></IconBtn>}
         trailing={
           <Pressable
             hitSlop={6}
@@ -258,7 +337,7 @@ export function LessonEditorScreen({ route, navigation }: Props) {
         {/* Video */}
         <View style={styles.section}>
           <Text style={styles.sectionLabel}>Video</Text>
-          <Field label="Video URL * (YouTube, Vimeo, etc.)">
+          <Field label="Video URL (YouTube URL or video ID)">
             <View style={styles.ytRow}>
               <View style={styles.ytIco}>
                 <TvMinimalPlay size={18} color={colors.error} />
@@ -276,25 +355,31 @@ export function LessonEditorScreen({ route, navigation }: Props) {
             </View>
           </Field>
 
-          {formUrl ? (
-            ytId ? (
-              <View style={styles.ytPreview}>
-                <View style={styles.ytPreviewFrame}>
-                  <View style={styles.ytPreviewPlay}>
-                    <TvMinimalPlay size={28} color={colors.white} fill={colors.error} />
-                  </View>
-                  <Text style={styles.ytPreviewLabel}>YouTube preview</Text>
-                  <Text style={styles.ytPreviewId}>Video ID: {ytId}</Text>
+          {ytId ? (
+            <View style={styles.ytPreview}>
+              <Pressable
+                style={styles.ytThumb}
+                onPress={() => Linking.openURL(`https://www.youtube.com/watch?v=${ytId}`)}
+              >
+                <Image
+                  source={{ uri: `https://img.youtube.com/vi/${ytId}/hqdefault.jpg` }}
+                  style={StyleSheet.absoluteFillObject}
+                  resizeMode="cover"
+                />
+                <View style={styles.ytPlayBtn}>
+                  <TvMinimalPlay size={32} color={colors.white} fill={colors.error} />
                 </View>
-                <Text style={styles.ytHelp}>
-                  Stored as the full URL. Students will see the embedded player.
-                </Text>
-              </View>
-            ) : (
-              <View style={styles.ytPreview}>
-                <Text style={styles.ytPreviewLabel}>Non-YouTube video URL set.</Text>
-              </View>
-            )
+                <View style={styles.ytWatchBadge}>
+                  <TvMinimalPlay size={11} color={colors.white} />
+                  <Text style={styles.ytWatchBadgeText}>Tap to preview</Text>
+                </View>
+              </Pressable>
+              <Text style={styles.ytHelp}>Video ID: {ytId}</Text>
+            </View>
+          ) : formUrl ? (
+            <View style={styles.ytPreview}>
+              <Text style={styles.muted}>URL entered — paste a YouTube link or bare video ID.</Text>
+            </View>
           ) : null}
         </View>
 
@@ -363,7 +448,7 @@ export function LessonEditorScreen({ route, navigation }: Props) {
           size="lg"
           disabled={saving}
           leftIcon={<Check size={16} color={colors.white} />}
-          onPress={isCreateMode ? handleCreateLesson : () => navigation.goBack()}
+          onPress={isCreateMode ? handleCreateLesson : () => { flush(); navigation.goBack(); }}
         >
           {isCreateMode ? (saving ? 'Saving…' : 'Save lesson') : 'Done'}
         </Button>
@@ -410,20 +495,23 @@ const createStyles = (colors: Colors) => StyleSheet.create({
     alignItems: 'center', justifyContent: 'center',
   },
   ytPreview: { gap: 6 },
-  ytPreviewFrame: {
-    height: 140, borderRadius: 12,
+  ytThumb: {
+    height: 160, borderRadius: 12, overflow: 'hidden',
     backgroundColor: colors.brand,
     alignItems: 'center', justifyContent: 'center',
-    gap: 4,
   },
-  ytPreviewPlay: {
+  ytPlayBtn: {
     width: 56, height: 56, borderRadius: 28,
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: 'rgba(0,0,0,0.45)',
     alignItems: 'center', justifyContent: 'center',
-    marginBottom: 4,
   },
-  ytPreviewLabel: { color: colors.accent, fontSize: 11, fontWeight: '700', letterSpacing: 0.6 },
-  ytPreviewId: { color: 'rgba(255,255,255,0.6)', fontSize: 11, fontFamily: 'monospace' as any },
+  ytWatchBadge: {
+    position: 'absolute' as const, bottom: 10, right: 10,
+    flexDirection: 'row' as const, alignItems: 'center' as const, gap: 4,
+    backgroundColor: 'rgba(0,0,0,0.6)',
+    paddingHorizontal: 10, paddingVertical: 5, borderRadius: 99,
+  },
+  ytWatchBadgeText: { fontSize: 11, fontWeight: '700', color: colors.white },
   ytHelp: { fontSize: 11, color: colors.bodyGreen },
 
   attachment: {

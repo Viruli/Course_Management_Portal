@@ -19,20 +19,42 @@ export interface ApiSubject {
   updatedAt:      string;
 }
 
-// The deployed backend's Lesson uses a full `url` field (v1.1.0 semantics),
-// not the `youtubeVideoId` shape claimed by the v1.2.0 doc.
+// v1.2.0 §6.4 — Lesson stores a raw 11-char YouTube video ID.
+// `url` is a legacy v1.1.0 field (full URL); kept for backward-compat because
+// the deployed backend may still return it. Always prefer `youtubeVideoId`.
+// `attachmentIds` references Attachment documents uploaded to the parent Subject.
 export interface ApiLesson {
-  id:          string;
-  subjectId:   string;
-  courseId:    string;
-  semesterId:  string;
-  title:       string;
-  description: string;
-  url:         string;
-  order:       number;
-  deletedAt:   string | null;
-  createdAt:   string;
-  updatedAt:   string;
+  id:             string;
+  subjectId:      string;
+  courseId:       string;
+  semesterId:     string;
+  title:          string;
+  description:    string;
+  youtubeVideoId: string | null;
+  url?:           string;          // legacy field — full YouTube URL or bare ID
+  attachmentIds:  string[];
+  order:          number;
+  deletedAt:      string | null;
+  createdAt:      string;
+  updatedAt:      string;
+}
+
+// Returns the canonical bare YouTube video ID regardless of whether the backend
+// stored a full URL (deployed contract) or a bare ID (spec contract).
+// Always call this for display — never use youtubeVideoId directly.
+export function lessonVideoId(lesson: Pick<ApiLesson, 'youtubeVideoId' | 'url'>): string | null {
+  const raw = lesson.youtubeVideoId || lesson.url || '';
+  return raw ? (youtubeIdFromInput(raw) ?? null) : null;
+}
+
+// Builds the full YouTube URL to send to the API.
+// The deployed backend validates youtubeVideoId as a URL, not a bare ID.
+export function toYoutubeApiUrl(input: string): string | null {
+  const id = youtubeIdFromInput(input.trim());
+  if (!id) return null;
+  // If the user already typed a full URL, preserve it; otherwise construct one.
+  const t = input.trim();
+  return t.startsWith('http') ? t : `https://youtu.be/${id}`;
 }
 
 // ─── Subject CRUD ────────────────────────────────────────────────────────────
@@ -102,9 +124,11 @@ export function listLessons(subjectId: string): Promise<ApiResult<ApiLesson[]>> 
 export function createLesson(
   subjectId: string,
   payload: {
-    title:        string;
-    url:          string;        // required by deployed backend
-    description?: string;
+    title:            string;
+    description?:     string;
+    youtubeVideoId?:  string | null;
+    url?:             string;         // also send full URL for backward-compat backends
+    attachmentIds?:   string[];
   },
 ): Promise<ApiResult<ApiLesson>> {
   return apiFetch<ApiLesson>(`/subjects/${subjectId}/lessons`, {
@@ -117,9 +141,11 @@ export function createLesson(
 export function updateLesson(
   id: string,
   patch: {
-    title?:       string;
-    url?:         string;
-    description?: string;
+    title?:           string;
+    description?:     string;
+    youtubeVideoId?:  string | null;
+    url?:             string;         // also send full URL for backward-compat backends
+    attachmentIds?:   string[];
   },
 ): Promise<ApiResult<ApiLesson>> {
   return apiFetch<ApiLesson>(`/lessons/${id}`, {

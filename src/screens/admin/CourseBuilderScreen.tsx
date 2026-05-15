@@ -20,8 +20,9 @@ import {
 import {
   createSubject, updateSubject, deleteSubject,
   listLessons,
-  youtubeIdFromInput,
+  youtubeIdFromInput, lessonVideoId,
 } from '../../services/subjects';
+import type { BuilderAttachment } from '../../data/types';
 import { listSemesters } from '../../services/semesters';
 import { updateCourse, publishCourse, getCourseById } from '../../services/courses';
 import { ApiError } from '../../services/api';
@@ -96,17 +97,43 @@ export function CourseBuilderScreen({ route, navigation }: Props) {
           try {
             const lesRes = await listLessons(apiSub.id);
             lessons = lesRes.data ?? [];
+            console.log(`[CourseBuilder DEBUG] subject ${apiSub.id} lessons →`, lessons.map((l: any) => ({
+              id: l.id, youtubeVideoId: l.youtubeVideoId, attachmentIds: l.attachmentIds,
+            })));
           } catch { /* no lessons for this subject */ }
+
+          // Subject attachments come from the course-tree response (deployed backend
+          // returns them even though the v1.2 spec omits them). We need them to
+          // resolve attachment metadata from a lesson's attachmentIds.
+          const subAttachments: any[] = Array.isArray(apiSub.attachments) ? apiSub.attachments : [];
+          console.log(`[CourseBuilder DEBUG] subject ${apiSub.id} attachments in tree →`, subAttachments);
+
           return {
             id:    apiSub.id,
             title: apiSub.title ?? apiSub.name ?? '',
-            lessons: lessons.map((l) => ({
-              id:          l.id,
-              title:       l.title ?? '',
-              description: l.description ?? '',
-              url:         l.url ?? '',
-              attachments: [],
-            })),
+            lessons: lessons.map((l: any) => {
+              const attIds: string[] = Array.isArray(l.attachmentIds) ? l.attachmentIds : [];
+              const resolvedAttachments: BuilderAttachment[] = attIds
+                .map((attId) => {
+                  const att = subAttachments.find((a: any) => a.id === attId);
+                  if (att) {
+                    const name = att.filename ?? att.fileName ?? 'Attachment';
+                    const kind: BuilderAttachment['kind'] = (att.mimeType ?? '').includes('pdf') ? 'pdf' : 'doc';
+                    const sizeKB = att.sizeBytes ? `${Math.round(att.sizeBytes / 1024)} KB` : '';
+                    return { id: att.id, name, kind, size: sizeKB } as BuilderAttachment;
+                  }
+                  // Metadata not in course tree — show a stub so the attachment is
+                  // still visible and deletable even without filename/size info.
+                  return { id: attId, name: `Attachment (${attId.slice(0, 8)}…)`, kind: 'other', size: '' } as BuilderAttachment;
+                });
+              return {
+                id:             l.id,
+                title:          l.title ?? '',
+                description:    l.description ?? '',
+                youtubeVideoId: lessonVideoId(l),   // handles both youtubeVideoId and legacy url
+                attachments:    resolvedAttachments,
+              };
+            }),
           };
         }));
         return {
@@ -421,7 +448,7 @@ export function CourseBuilderScreen({ route, navigation }: Props) {
                                       {lesson.title || 'Untitled lesson'}
                                     </Text>
                                     <Text style={styles.lessonMeta}>
-                                      {lesson.url ? '· Video' : '· No video'}
+                                      {lesson.youtubeVideoId ? '· Video' : '· No video'}
                                       {lesson.attachments.length ? `  ·  ${lesson.attachments.length} attachment${lesson.attachments.length === 1 ? '' : 's'}` : ''}
                                     </Text>
                                   </View>

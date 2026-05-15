@@ -77,6 +77,13 @@ export async function uploadAttachment(
   };
 }
 
+export function getAttachmentDownloadUrl(id: string): Promise<ApiResult<{ downloadUrl: string; expiresAt: string }>> {
+  return apiFetch<{ downloadUrl: string; expiresAt: string }>(`/attachments/${id}/download-url`, {
+    method: 'GET',
+    tag:    'attachments.download',
+  });
+}
+
 export function deleteAttachment(id: string): Promise<ApiResult<undefined>> {
   return apiFetch<undefined>(`/attachments/${id}`, {
     method: 'DELETE',
