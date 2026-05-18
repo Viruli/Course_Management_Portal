@@ -10,40 +10,38 @@ import type { Colors } from '../../theme/colors';
 import { useColors, useThemedStyles } from '../../theme/useThemedStyles';
 import { registerStudent } from '../../services/auth';
 import { ApiError } from '../../services/api';
+import { useAppStore } from '../../store/appStore';
 import { toast } from '../../store/uiStore';
 import { DebugPanel } from '../../components/DebugPanel';
 
 interface Props {
-  onSubmit: (message: string) => void;
+  onSubmit: () => void;
   onSwitchToSignIn: () => void;
   onBack: () => void;
 }
 
-// Matches the server-side password policy in the API doc:
-// min 10 chars + uppercase + lowercase + number + special character.
 const PASSWORD_RULE = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{10,}$/;
-const EMAIL_RULE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const EMAIL_RULE    = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 type FieldName = 'firstName' | 'lastName' | 'email' | 'password' | 'confirm';
 
 export function SignUpScreen({ onSubmit, onSwitchToSignIn, onBack }: Props) {
   const colors = useColors();
   const styles = useThemedStyles(createStyles);
+
+  const setRole = useAppStore((s) => s.setRole);
+
   const [firstName, setFirstName] = useState('');
-  const [lastName, setLastName]   = useState('');
-  const [email, setEmail]         = useState('');
-  const [password, setPassword]   = useState('');
-  const [confirm, setConfirm]     = useState('');
-  const [agreed, setAgreed]       = useState(false);
-  const [touched, setTouched]     = useState(false);
+  const [lastName,  setLastName]  = useState('');
+  const [email,     setEmail]     = useState('');
+  const [password,  setPassword]  = useState('');
+  const [confirm,   setConfirm]   = useState('');
+  const [agreed,    setAgreed]    = useState(false);
+  const [touched,   setTouched]   = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
   const [blurred, setBlurred] = useState<Record<FieldName, boolean>>({
-    firstName: false,
-    lastName: false,
-    email: false,
-    password: false,
-    confirm: false,
+    firstName: false, lastName: false, email: false, password: false, confirm: false,
   });
 
   const markBlurred = (field: FieldName) =>
@@ -65,7 +63,6 @@ export function SignUpScreen({ onSubmit, onSwitchToSignIn, onBack }: Props) {
     return errs;
   }, [firstName, lastName, email, password, confirm]);
 
-  // An error shows once the user has either left that field OR tapped submit.
   const showError = (field: FieldName) =>
     (blurred[field] || touched) ? validationErrors[field] : undefined;
 
@@ -74,17 +71,18 @@ export function SignUpScreen({ onSubmit, onSwitchToSignIn, onBack }: Props) {
   const handleSubmit = async () => {
     setTouched(true);
     if (!canSubmit || submitting) return;
-
     setSubmitting(true);
     setFieldErrors({});
     try {
-      const result = await registerStudent({
+      await registerStudent({
         firstName: firstName.trim(),
         lastName: lastName.trim(),
         email: email.trim(),
         password,
       });
-      onSubmit(result.data.message);
+      // V2: register creates an active Member — route straight to Member home
+      setRole('member');
+      onSubmit();
     } catch (err) {
       if (err instanceof ApiError) {
         if (err.code === 'VALIDATION_ERROR' && err.details) {
@@ -110,117 +108,67 @@ export function SignUpScreen({ onSubmit, onSwitchToSignIn, onBack }: Props) {
         leading={<IconBtn onPress={onBack}><ArrowLeft size={20} color={colors.primary} /></IconBtn>}
       />
       <View style={styles.body}>
-        <Text style={styles.brand}>EduPath</Text>
-        <Text style={styles.h1}>
-          Create your <Text style={styles.h1Soft}>account.</Text>
-        </Text>
-        <Text style={styles.sub}>Sign up once — your role is set after admin approval.</Text>
+        <View>
+          <Text style={styles.brand}>TCCR</Text>
+          <Text style={styles.h1}>
+            Create your <Text style={styles.h1Soft}>account.</Text>
+          </Text>
+          <Text style={styles.sub}>Join TCCR — you're part of the community straight away.</Text>
 
-        <View style={styles.fields}>
-          <View style={styles.row}>
-            <View style={{ flex: 1 }}>
-              <Input
-                label="First name"
-                value={firstName}
-                onChangeText={setFirstName}
-                onBlur={() => markBlurred('firstName')}
-                placeholder="First name"
-                autoCapitalize="words"
-              />
-              {showError('firstName') ? (
-                <View style={styles.errorRow}>
-                  <AlertCircle size={13} color={colors.error} />
-                  <Text style={styles.errorText}>{showError('firstName')}</Text>
-                </View>
-              ) : null}
+          <View style={styles.fields}>
+            <View style={styles.row}>
+              <View style={{ flex: 1 }}>
+                <Input label="First name" value={firstName} onChangeText={setFirstName} onBlur={() => markBlurred('firstName')} placeholder="First name" autoCapitalize="words" />
+                {showError('firstName') ? <View style={styles.errorRow}><AlertCircle size={13} color={colors.error} /><Text style={styles.errorText}>{showError('firstName')}</Text></View> : null}
+              </View>
+              <View style={{ flex: 1 }}>
+                <Input label="Last name" value={lastName} onChangeText={setLastName} onBlur={() => markBlurred('lastName')} placeholder="Last name" autoCapitalize="words" />
+                {showError('lastName') ? <View style={styles.errorRow}><AlertCircle size={13} color={colors.error} /><Text style={styles.errorText}>{showError('lastName')}</Text></View> : null}
+              </View>
             </View>
-            <View style={{ flex: 1 }}>
-              <Input
-                label="Last name"
-                value={lastName}
-                onChangeText={setLastName}
-                onBlur={() => markBlurred('lastName')}
-                placeholder="Last name"
-                autoCapitalize="words"
-              />
-              {showError('lastName') ? (
-                <View style={styles.errorRow}>
-                  <AlertCircle size={13} color={colors.error} />
-                  <Text style={styles.errorText}>{showError('lastName')}</Text>
-                </View>
-              ) : null}
-            </View>
+
+            <Input label="Email" value={email} onChangeText={setEmail} onBlur={() => markBlurred('email')} placeholder="you@example.com" keyboardType="email-address" autoCapitalize="none" autoCorrect={false} />
+            {(showError('email') || fieldErrors.email) ? <View style={styles.errorRow}><AlertCircle size={13} color={colors.error} /><Text style={styles.errorText}>{showError('email') ?? fieldErrors.email?.[0]}</Text></View> : null}
+
+            <Input label="Password" value={password} onChangeText={setPassword} onBlur={() => markBlurred('password')} placeholder="At least 10 characters" password hint="10+ chars with uppercase, lowercase, a number and a symbol." />
+            {(showError('password') || fieldErrors.password) ? <View style={styles.errorRow}><AlertCircle size={13} color={colors.error} /><Text style={styles.errorText}>{showError('password') ?? fieldErrors.password?.[0]}</Text></View> : null}
+
+            <Input label="Confirm password" value={confirm} onChangeText={setConfirm} onBlur={() => markBlurred('confirm')} placeholder="Repeat your password" password />
+            {showError('confirm') ? <View style={styles.errorRow}><AlertCircle size={13} color={colors.error} /><Text style={styles.errorText}>{showError('confirm')}</Text></View> : null}
+
+            <Pressable onPress={() => setAgreed(!agreed)} style={styles.agreeRow}>
+              <View style={[styles.checkbox, agreed && styles.checkboxOn]}>
+                {agreed ? <Check size={12} color={colors.white} /> : null}
+              </View>
+              <Text style={styles.agreeText}>
+                I agree to the <Text style={styles.link}>Terms</Text> & <Text style={styles.link}>Privacy Policy</Text>.
+              </Text>
+            </Pressable>
           </View>
-
-          <Input
-            label="Email"
-            value={email}
-            onChangeText={setEmail}
-            onBlur={() => markBlurred('email')}
-            placeholder="you@example.com"
-            keyboardType="email-address"
-            autoCapitalize="none"
-            autoCorrect={false}
-          />
-          {showError('email') || fieldErrors.email ? (
-            <View style={styles.errorRow}>
-              <AlertCircle size={13} color={colors.error} />
-              <Text style={styles.errorText}>{showError('email') ?? fieldErrors.email?.[0]}</Text>
-            </View>
-          ) : null}
-
-          <Input
-            label="Password"
-            value={password}
-            onChangeText={setPassword}
-            onBlur={() => markBlurred('password')}
-            placeholder="At least 10 characters"
-            password
-            hint="At least 10 characters with uppercase, lowercase, a number and a symbol."
-          />
-          {showError('password') || fieldErrors.password ? (
-            <View style={styles.errorRow}>
-              <AlertCircle size={13} color={colors.error} />
-              <Text style={styles.errorText}>{showError('password') ?? fieldErrors.password?.[0]}</Text>
-            </View>
-          ) : null}
-
-          <Input
-            label="Confirm password"
-            value={confirm}
-            onChangeText={setConfirm}
-            onBlur={() => markBlurred('confirm')}
-            placeholder="Repeat your password"
-            password
-          />
-          {showError('confirm') ? (
-            <View style={styles.errorRow}>
-              <AlertCircle size={13} color={colors.error} />
-              <Text style={styles.errorText}>{showError('confirm')}</Text>
-            </View>
-          ) : null}
-
-          <Pressable onPress={() => setAgreed(!agreed)} style={styles.agreeRow}>
-            <View style={[styles.checkbox, agreed && styles.checkboxOn]}>
-              {agreed ? <Check size={12} color={colors.white} /> : null}
-            </View>
-            <Text style={styles.agreeText}>
-              I agree to the <Text style={styles.link}>Terms</Text> & <Text style={styles.link}>Privacy Policy</Text>.
-            </Text>
-          </Pressable>
         </View>
 
         <View style={styles.actions}>
-          <Button
-            full
-            size="lg"
-            disabled={submitting || (touched && !canSubmit)}
-            onPress={handleSubmit}
-          >
-            {submitting ? 'Submitting…' : 'Request account'}
+          <Button full size="lg" disabled={submitting || (touched && !canSubmit)} onPress={handleSubmit}>
+            {submitting ? 'Creating account…' : 'Create account'}
           </Button>
+
+          <View style={styles.dividerRow}>
+            <View style={styles.dividerLine} />
+            <Text style={styles.dividerText}>or</Text>
+            <View style={styles.dividerLine} />
+          </View>
+
+          <View style={styles.socialRow}>
+            <Pressable style={styles.socialBtn} onPress={() => toast.info('Apple sign-in coming soon.')}>
+              <Text style={styles.socialBtnText}>🍎  Apple</Text>
+            </Pressable>
+            <Pressable style={styles.socialBtn} onPress={() => toast.info('Google sign-in coming soon.')}>
+              <Text style={styles.socialBtnText}>G  Google</Text>
+            </Pressable>
+          </View>
+
           <View style={styles.switchRow}>
-            <Text style={styles.switchText}>Already have one? </Text>
+            <Text style={styles.switchText}>Already have an account? </Text>
             <Pressable onPress={onSwitchToSignIn}>
               <Text style={styles.switchLink}>Sign in</Text>
             </Pressable>
@@ -234,26 +182,33 @@ export function SignUpScreen({ onSubmit, onSwitchToSignIn, onBack }: Props) {
 
 const createStyles = (colors: Colors) => StyleSheet.create({
   scrollContent: { flexGrow: 1 },
-  body: { flex: 1, paddingHorizontal: 24, paddingBottom: 24, justifyContent: 'space-between' },
-  brand: { fontSize: 22, fontWeight: '800', color: colors.primary, letterSpacing: -0.4 },
-  h1: { fontSize: 26, fontWeight: '700', color: colors.primary, marginTop: 22, letterSpacing: -0.6 },
-  h1Soft: { color: colors.bodyGreen, fontWeight: '600' },
-  sub: { fontSize: 13, color: colors.bodyGreen, marginTop: 6 },
-  fields: { marginTop: 18, gap: 12 },
-  row: { flexDirection: 'row', gap: 10 },
-  errorRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: -4 },
-  errorText: { fontSize: 12, color: colors.error, fontWeight: '600' },
-  agreeRow: { flexDirection: 'row', gap: 10, marginTop: 4 },
-  checkbox: {
-    width: 18, height: 18, borderRadius: 4,
+  body:          { flex: 1, paddingHorizontal: 24, paddingBottom: 24, justifyContent: 'space-between' },
+  brand:         { fontSize: 22, fontWeight: '800', color: colors.primary, letterSpacing: -0.4 },
+  h1:            { fontSize: 26, fontWeight: '700', color: colors.primary, marginTop: 22, letterSpacing: -0.6 },
+  h1Soft:        { color: colors.bodyGreen, fontWeight: '600' },
+  sub:           { fontSize: 13, color: colors.bodyGreen, marginTop: 6 },
+  fields:        { marginTop: 18, gap: 12 },
+  row:           { flexDirection: 'row', gap: 10 },
+  errorRow:      { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: -4 },
+  errorText:     { fontSize: 12, color: colors.error, fontWeight: '600' },
+  agreeRow:      { flexDirection: 'row', gap: 10, marginTop: 4 },
+  checkbox:      { width: 18, height: 18, borderRadius: 4, borderColor: colors.stroke, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  checkboxOn:    { backgroundColor: colors.brand, borderColor: colors.primary },
+  agreeText:     { flex: 1, fontSize: 12, color: colors.bodyGreen, lineHeight: 16 },
+  link:          { color: colors.primary, fontWeight: '700' },
+  actions:       { gap: 12, paddingTop: 14 },
+  dividerRow:    { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  dividerLine:   { flex: 1, height: 1, backgroundColor: colors.stroke },
+  dividerText:   { fontSize: 11, color: colors.bodyGreen, textTransform: 'uppercase', letterSpacing: 0.6 },
+  socialRow:     { flexDirection: 'row', gap: 10 },
+  socialBtn: {
+    flex: 1, paddingVertical: 13, borderRadius: 14,
     borderColor: colors.stroke, borderWidth: 1,
+    backgroundColor: colors.surface,
     alignItems: 'center', justifyContent: 'center',
   },
-  checkboxOn: { backgroundColor: colors.brand, borderColor: colors.primary },
-  agreeText: { flex: 1, fontSize: 12, color: colors.bodyGreen, lineHeight: 16 },
-  link: { color: colors.primary, fontWeight: '700' },
-  actions: { gap: 12, paddingTop: 14 },
-  switchRow: { flexDirection: 'row', justifyContent: 'center' },
-  switchText: { fontSize: 13, color: colors.bodyGreen },
-  switchLink: { fontSize: 13, color: colors.primary, fontWeight: '700' },
+  socialBtnText: { fontSize: 14, fontWeight: '600', color: colors.primary },
+  switchRow:     { flexDirection: 'row', justifyContent: 'center' },
+  switchText:    { fontSize: 13, color: colors.bodyGreen },
+  switchLink:    { fontSize: 13, color: colors.primary, fontWeight: '700' },
 });
