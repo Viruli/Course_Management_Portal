@@ -28,18 +28,23 @@ interface Props {
   navigation: any;
 }
 
-// Mock batches — fallback when API isn't available.
-// Only open batches are included (closed ones are never shown to students).
+// Mock batches covering all three states so every case can be tested.
 const MOCK_BATCHES: ApiCourseBatch[] = [
   {
+    id: 'b1', courseId: '', name: 'March 2026 Batch',
+    intakeStart: '2026-03-01', intakeEnd: '2026-04-30',
+    startDate: '2026-03-05', endDate: '2026-08-27',
+    state: 'closed', createdAt: '', updatedAt: '',
+  },
+  {
     id: 'b2', courseId: '', name: 'June 2026 Batch',
-    intakeStart: '2026-05-01', intakeEnd: '2026-05-31',
+    intakeStart: '2026-05-01', intakeEnd: '2026-06-15',
     startDate: '2026-06-04', endDate: '2026-11-30',
     state: 'open', createdAt: '', updatedAt: '',
   },
   {
     id: 'b3', courseId: '', name: 'July 2026 Batch',
-    intakeStart: '2026-06-15', intakeEnd: '2026-06-30',
+    intakeStart: '2026-07-01', intakeEnd: '2026-07-31',
     startDate: '2026-07-07', endDate: '2026-12-31',
     state: 'open', createdAt: '', updatedAt: '',
   },
@@ -52,12 +57,26 @@ function fmtDate(iso: string): string {
   });
 }
 
+type BatchStatus = 'active' | 'upcoming' | 'closed';
+
+function getBatchStatus(batch: ApiCourseBatch): BatchStatus {
+  if (batch.state !== 'open') return 'closed';
+  const now   = new Date();
+  const start = new Date(batch.intakeStart);
+  const end   = new Date(batch.intakeEnd);
+  // Allow the full end day
+  end.setHours(23, 59, 59, 999);
+  if (now < start) return 'upcoming';
+  if (now > end)   return 'closed';
+  return 'active';
+}
+
 export function BatchSelectScreen({ route, navigation }: Props) {
   const colors  = useColors();
   const styles  = useThemedStyles(createStyles);
   const { courseId, courseTitle } = route.params;
 
-  const [allBatches, setAllBatches] = useState<ApiCourseBatch[]>([]);
+  const [batches,    setBatches]    = useState<ApiCourseBatch[]>([]);
   const [loading,    setLoading]    = useState(true);
   const [selected,   setSelected]   = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -66,16 +85,14 @@ export function BatchSelectScreen({ route, navigation }: Props) {
     let cancelled = false;
     setLoading(true);
     listCourseBatches(courseId)
-      .then((r) => { if (!cancelled) setAllBatches(r.data); })
+      .then((r) => { if (!cancelled) setBatches(r.data); })
       .catch(() => {
-        if (!cancelled) setAllBatches(MOCK_BATCHES.map((b) => ({ ...b, courseId })));
+        // API unavailable — fall back to mock data
+        if (!cancelled) setBatches(MOCK_BATCHES.map((b) => ({ ...b, courseId })));
       })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, [courseId]);
-
-  // Only show batches that are currently open for enrolment
-  const openBatches = allBatches.filter((b) => b.state === 'open');
 
   const handleSubmit = async () => {
     if (!selected || submitting) return;
@@ -104,6 +121,8 @@ export function BatchSelectScreen({ route, navigation }: Props) {
     }
   };
 
+  const hasAnySelectable = batches.some((b) => getBatchStatus(b) === 'active');
+
   return (
     <ScreenContainer edges={['top']} bg={colors.surface2}>
       <AppBar
@@ -119,37 +138,50 @@ export function BatchSelectScreen({ route, navigation }: Props) {
       <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
         {loading ? (
           <ActivityIndicator color={colors.primary} style={{ marginTop: 40 }} />
-        ) : openBatches.length === 0 ? (
+        ) : batches.length === 0 ? (
           <View style={styles.emptyCard}>
             <AlertCircle size={28} color={colors.muted} />
-            <Text style={styles.emptyTitle}>No batches open right now</Text>
+            <Text style={styles.emptyTitle}>No batches available</Text>
             <Text style={styles.emptySub}>
-              Enrolment for this course is not currently open. Check back later for upcoming batches.
+              There are no intake batches for this course right now. Check back later.
             </Text>
           </View>
         ) : (
           <>
-            <Text style={styles.hint}>
-              Select the batch you'd like to join. Anyone can request to enrol during the enrolment window.
-            </Text>
+            {!hasAnySelectable && (
+              <View style={styles.infoCard}>
+                <AlertCircle size={16} color={colors.warning} />
+                <Text style={styles.infoText}>
+                  Enrolment is not currently open for any batch. Upcoming batches will become selectable when their enrolment window opens.
+                </Text>
+              </View>
+            )}
 
-            {openBatches.map((batch) => {
+            {batches.map((batch) => {
+              const status     = getBatchStatus(batch);
+              const selectable = status === 'active';
               const isSelected = selected === batch.id;
+
               return (
                 <Pressable
                   key={batch.id}
-                  style={[styles.batchCard, isSelected && styles.batchCardSelected]}
-                  onPress={() => setSelected(batch.id)}
+                  style={[
+                    styles.batchCard,
+                    isSelected   && styles.batchCardSelected,
+                    !selectable  && styles.batchCardDisabled,
+                  ]}
+                  onPress={() => selectable && setSelected(batch.id)}
+                  disabled={!selectable}
                 >
-                  {/* Card header */}
+                  {/* Header */}
                   <View style={styles.cardHead}>
                     <View style={[styles.radio, isSelected && styles.radioSelected]}>
                       {isSelected && <View style={styles.radioDot} />}
                     </View>
-                    <View style={styles.grow}>
-                      <Text style={styles.batchName}>{batch.name}</Text>
-                    </View>
-                    <Badge tone="success">Open</Badge>
+                    <Text style={styles.batchName}>{batch.name}</Text>
+                    {status === 'active'   && <Badge tone="success">Open</Badge>}
+                    {status === 'upcoming' && <Badge tone="info">Upcoming</Badge>}
+                    {status === 'closed'   && <Badge tone="error">Closed</Badge>}
                   </View>
 
                   {/* Enrolment window */}
@@ -158,9 +190,15 @@ export function BatchSelectScreen({ route, navigation }: Props) {
                       <CalendarDays size={12} color={colors.bodyGreen} />
                       <Text style={styles.infoLabelText}>Enrolment window</Text>
                     </View>
-                    <Text style={styles.infoValue}>
+                    <Text style={[styles.infoValue, !selectable && styles.infoValueMuted]}>
                       {fmtDate(batch.intakeStart)} – {fmtDate(batch.intakeEnd)}
                     </Text>
+                    {status === 'upcoming' && (
+                      <Text style={styles.statusNote}>Opens {fmtDate(batch.intakeStart)}</Text>
+                    )}
+                    {status === 'closed' && (
+                      <Text style={styles.statusNoteError}>Enrolment closed</Text>
+                    )}
                   </View>
 
                   {/* Course duration */}
@@ -170,7 +208,7 @@ export function BatchSelectScreen({ route, navigation }: Props) {
                         <Clock size={12} color={colors.bodyGreen} />
                         <Text style={styles.infoLabelText}>Course duration</Text>
                       </View>
-                      <Text style={styles.infoValue}>
+                      <Text style={[styles.infoValue, !selectable && styles.infoValueMuted]}>
                         {batch.startDate ? fmtDate(batch.startDate) : '—'}
                         {' – '}
                         {batch.endDate ? fmtDate(batch.endDate) : '—'}
@@ -184,18 +222,22 @@ export function BatchSelectScreen({ route, navigation }: Props) {
         )}
       </ScrollView>
 
-      {/* Sticky footer */}
-      {!loading && openBatches.length > 0 && (
+      {/* Sticky footer — only rendered when there are batches */}
+      {!loading && batches.length > 0 && (
         <View style={styles.footer}>
           {selected ? (
             <View style={styles.footerSelected}>
               <CheckCircle2 size={16} color={colors.successDeep} />
               <Text style={styles.footerSelectedText} numberOfLines={1}>
-                {openBatches.find((b) => b.id === selected)?.name}
+                {batches.find((b) => b.id === selected)?.name}
               </Text>
             </View>
           ) : (
-            <Text style={styles.footerHint}>Select a batch above to continue.</Text>
+            <Text style={styles.footerHint}>
+              {hasAnySelectable
+                ? 'Select an open batch above to continue.'
+                : 'No batches are currently open for enrolment.'}
+            </Text>
           )}
           <Button
             full
@@ -211,17 +253,21 @@ export function BatchSelectScreen({ route, navigation }: Props) {
 }
 
 const createStyles = (colors: Colors) => StyleSheet.create({
-  body:  { padding: 16, gap: 14, paddingBottom: 120 },
-  hint:  { fontSize: 13, color: colors.bodyGreen, lineHeight: 19 },
+  body: { padding: 16, gap: 14, paddingBottom: 120 },
 
-  // Empty state
+  // Empty / warning states
   emptyCard: {
     alignItems: 'center', gap: 12, padding: 32,
     backgroundColor: colors.surface,
     borderColor: colors.stroke, borderWidth: 1, borderRadius: 16,
   },
-  emptyTitle: { fontSize: 16, fontWeight: '700', color: colors.primary },
-  emptySub:   { fontSize: 13, color: colors.bodyGreen, textAlign: 'center', lineHeight: 19 },
+  emptyTitle:  { fontSize: 16, fontWeight: '700', color: colors.primary },
+  emptySub:    { fontSize: 13, color: colors.bodyGreen, textAlign: 'center', lineHeight: 19 },
+  infoCard: {
+    flexDirection: 'row', alignItems: 'flex-start', gap: 10,
+    padding: 12, borderRadius: 12, backgroundColor: colors.warningBg,
+  },
+  infoText: { flex: 1, fontSize: 12, color: colors.bodyGreen, lineHeight: 18 },
 
   // Batch card
   batchCard: {
@@ -233,6 +279,7 @@ const createStyles = (colors: Colors) => StyleSheet.create({
     borderColor: colors.brand, borderWidth: 2,
     backgroundColor: 'rgba(21,42,36,0.04)',
   },
+  batchCardDisabled: { opacity: 0.5 },
 
   // Header row
   cardHead:      { flexDirection: 'row', alignItems: 'center', gap: 10 },
@@ -240,17 +287,20 @@ const createStyles = (colors: Colors) => StyleSheet.create({
     width: 20, height: 20, borderRadius: 10,
     borderColor: colors.stroke, borderWidth: 2,
     alignItems: 'center', justifyContent: 'center',
+    flexShrink: 0,
   },
   radioSelected: { borderColor: colors.brand },
   radioDot:      { width: 9, height: 9, borderRadius: 5, backgroundColor: colors.brand },
-  grow:          { flex: 1 },
-  batchName:     { fontSize: 15, fontWeight: '700', color: colors.primary, letterSpacing: -0.2 },
+  batchName:     { flex: 1, fontSize: 15, fontWeight: '700', color: colors.primary, letterSpacing: -0.2 },
 
   // Info rows
-  infoRow:       { paddingLeft: 30, gap: 3 },
-  infoLabel:     { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  infoLabelText: { fontSize: 11, fontWeight: '600', color: colors.bodyGreen, textTransform: 'uppercase', letterSpacing: 0.4 },
-  infoValue:     { fontSize: 14, fontWeight: '700', color: colors.primary },
+  infoRow:           { paddingLeft: 30, gap: 4 },
+  infoLabel:         { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  infoLabelText:     { fontSize: 11, fontWeight: '600', color: colors.bodyGreen, textTransform: 'uppercase', letterSpacing: 0.4 },
+  infoValue:         { fontSize: 14, fontWeight: '700', color: colors.primary },
+  infoValueMuted:    { color: colors.muted },
+  statusNote:        { fontSize: 11, fontWeight: '600', color: colors.info },
+  statusNoteError:   { fontSize: 11, fontWeight: '600', color: colors.error },
 
   // Footer
   footer: {
