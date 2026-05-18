@@ -4,6 +4,7 @@ import {
   ArrowLeft, Bookmark, Share2, Star,
   Video, Clock, FileText, Award, Check, CheckCircle, PlayCircle,
   Plus, Play, ChevronDown, ChevronUp, ChevronRight, GraduationCap, BookOpen, Paperclip, TvMinimalPlay,
+  CalendarDays,
 } from 'lucide-react-native';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { AppBar } from '../../components/AppBar';
@@ -25,6 +26,7 @@ import type { Course, BuilderSemester, BuilderLesson } from '../../data/types';
 interface Props {
   courseId?: string;
   course?: Course;
+  batch?: string;        // e.g. "June 2026 Batch" — shown when student is enrolled
   onBack: () => void;
   onPlay: () => void;
   onEnrol: () => void;
@@ -32,7 +34,7 @@ interface Props {
   isEnrolled?: boolean;  // true = opened from an enrolled/in-progress bucket
 }
 
-export function CourseDetailScreen({ courseId, course, onBack, onPlay, onEnrol, onSubject, isEnrolled }: Props) {
+export function CourseDetailScreen({ courseId, course, batch, onBack, onPlay, onEnrol, onSubject, isEnrolled }: Props) {
   const colors = useColors();
   const styles = useThemedStyles(createStyles);
   const [tab,        setTab]        = useState('overview');
@@ -168,6 +170,14 @@ export function CourseDetailScreen({ courseId, course, onBack, onPlay, onEnrol, 
             <View style={styles.dotSep} />
             <Text style={styles.metaT}>{course?.lessons ?? (apiCourse?.semesters?.length ?? 0)} {course ? 'lessons' : 'semesters'}</Text>
           </View>
+
+          {/* Batch label — only shown when student is enrolled in a specific batch */}
+          {batch ? (
+            <View style={styles.batchRow}>
+              <CalendarDays size={13} color={colors.primary} />
+              <Text style={styles.batchText}>{batch}</Text>
+            </View>
+          ) : null}
         </View>
 
         <View style={styles.tabsWrap}>
@@ -175,7 +185,6 @@ export function CourseDetailScreen({ courseId, course, onBack, onPlay, onEnrol, 
             items={[
               { id: 'overview',   label: 'Overview' },
               { id: 'curriculum', label: 'Curriculum', count: totalLessons },
-              { id: 'reviews',    label: 'Reviews' },
             ]}
             active={tab}
             onChange={setTab}
@@ -233,42 +242,6 @@ export function CourseDetailScreen({ courseId, course, onBack, onPlay, onEnrol, 
             />
           )}
 
-          {tab === 'reviews' && (
-            <View style={{ gap: 14 }}>
-              <View style={styles.reviewHead}>
-                <View style={{ alignItems: 'center', paddingRight: 8 }}>
-                  <Text style={styles.bigRating}>{course?.rating ?? '—'}</Text>
-                  <Text style={styles.stars}>★★★★★</Text>
-                  <Text style={styles.reviewsCount}>{Math.round((course?.students ?? 0) * 0.42)} reviews</Text>
-                </View>
-                <View style={{ flex: 1, gap: 4 }}>
-                  {[5, 4, 3, 2, 1].map((s, i) => (
-                    <View key={s} style={styles.barRow}>
-                      <Text style={styles.barLabel}>{s}</Text>
-                      <View style={styles.barTrack}>
-                        <View style={[styles.barFill, { width: `${[82, 14, 3, 1, 0.4][i]}%` }]} />
-                      </View>
-                    </View>
-                  ))}
-                </View>
-              </View>
-              {[
-                { name: 'Imal de Silva',  when: '3 d ago', stars: 5, text: 'Lessons are short, focused, and easy to follow. The study material really cements the concepts.' },
-                { name: 'Tharushi J.',    when: '1 w ago', stars: 5, text: "Best Bible School content I've found. Re-watched the foundations lesson three times." },
-              ].map(r => (
-                <View key={r.name} style={styles.reviewCard}>
-                  <View style={styles.reviewHeadRow}>
-                    <Avatar size={32} name={r.name} variant="dark" />
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.reviewName}>{r.name}</Text>
-                      <Text style={styles.reviewSub}>{r.when} · <Text style={{ color: colors.warning }}>{'★'.repeat(r.stars)}</Text></Text>
-                    </View>
-                  </View>
-                  <Text style={styles.reviewBody}>{r.text}</Text>
-                </View>
-              ))}
-            </View>
-          )}
         </View>
       </ScrollView>
 
@@ -439,6 +412,8 @@ const createStyles = (colors: Colors) => StyleSheet.create({
   metaB:          { fontSize: 11, fontWeight: '700', color: colors.primary },
   metaT:          { fontSize: 11, fontWeight: '500', color: colors.bodyGreen },
   dotSep:         { width: 3, height: 3, borderRadius: 2, backgroundColor: colors.muted, marginHorizontal: 2 },
+  batchRow:       { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 10, alignSelf: 'flex-start', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 9999, backgroundColor: 'rgba(188,233,85,0.20)' },
+  batchText:      { fontSize: 12, fontWeight: '700', color: colors.primary },
   tabsWrap:       { paddingHorizontal: 16, marginTop: 20 },
   tabContent:     { padding: 16, gap: 14 },
   desc:           { fontSize: 14, color: colors.bodyGreen, lineHeight: 20 },
@@ -469,19 +444,6 @@ const createStyles = (colors: Colors) => StyleSheet.create({
   curLessonMeta:  { flexDirection: 'row', gap: 4, marginTop: 4 },
   metaChip:       { flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 9999, backgroundColor: colors.surface },
   metaChipText:   { fontSize: 9, fontWeight: '700', color: colors.bodyGreen },
-  reviewHead:     { flexDirection: 'row', alignItems: 'center', gap: 16, padding: 14, backgroundColor: colors.surface, borderColor: colors.stroke, borderWidth: 1, borderRadius: 14 },
-  bigRating:      { fontSize: 36, fontWeight: '700', color: colors.primary, letterSpacing: -1, lineHeight: 38 },
-  stars:          { fontSize: 12, color: colors.warning, letterSpacing: 2, marginTop: 4 },
-  reviewsCount:   { fontSize: 11, color: colors.bodyGreen, marginTop: 2 },
-  barRow:         { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  barLabel:       { fontSize: 11, color: colors.bodyGreen, width: 10 },
-  barTrack:       { flex: 1, height: 4, backgroundColor: colors.stroke, borderRadius: 4, overflow: 'hidden' },
-  barFill:        { height: '100%', backgroundColor: colors.accent },
-  reviewCard:     { padding: 14, backgroundColor: colors.surface, borderColor: colors.stroke, borderWidth: 1, borderRadius: 14, gap: 8 },
-  reviewHeadRow:  { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  reviewName:     { fontSize: 13, fontWeight: '700', color: colors.primary },
-  reviewSub:      { fontSize: 11, color: colors.muted },
-  reviewBody:     { fontSize: 13, color: colors.bodyGreen, lineHeight: 18 },
   stickyBar: {
     position: 'absolute', left: 0, right: 0, bottom: 0,
     paddingHorizontal: 16, paddingTop: 12, paddingBottom: 24,

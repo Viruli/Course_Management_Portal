@@ -28,7 +28,7 @@ type MineTab = 'progress' | 'enrolled' | 'done';
 
 interface Props {
   onCourse: (c: Course | string) => void;
-  onEnrolledCourse: (c: Course | string) => void;
+  onEnrolledCourse: (c: Course | string, batch?: string) => void;
   onContinue: () => void;
 }
 
@@ -190,7 +190,7 @@ export function StudentBibleScreen({ onCourse, onEnrolledCourse, onContinue }: P
                   key={c.id}
                   course={c}
                   batch={MOCK_BATCH[c.id]}
-                  onPress={() => onEnrolledCourse(c)}
+                  onPress={() => onEnrolledCourse(c, MOCK_BATCH[c.id])}
                 />
               ))}
             </View>
@@ -272,7 +272,7 @@ export function StudentBibleScreen({ onCourse, onEnrolledCourse, onContinue }: P
                     course={c}
                     batch={MOCK_BATCH[c.id]}
                     done={mineTab === 'done'}
-                    onPress={() => onEnrolledCourse(c)}
+                    onPress={() => onEnrolledCourse(c, MOCK_BATCH[c.id])}
                   />
                 ))}
               </View>

@@ -91,10 +91,10 @@ function StudentMain({ navigation }: any) {
         {tab === 'bible' && (
           <StudentBibleScreen
             onCourse={goCourse}
-            onEnrolledCourse={(c) => {
+            onEnrolledCourse={(c, batch) => {
               const courseId = typeof c === 'string' ? c : c.id;
               const course   = typeof c === 'object' ? c : undefined;
-              navigation.navigate('CourseDetail', { courseId, course, isEnrolled: true });
+              navigation.navigate('CourseDetail', { courseId, course, isEnrolled: true, batch });
             }}
             onContinue={() => navigation.navigate('LessonPlayer')}
           />
@@ -132,6 +132,7 @@ export function StudentTabs() {
             courseId={(route.params as any).courseId}
             course={(route.params as any).course}
             isEnrolled={(route.params as any).isEnrolled}
+            batch={(route.params as any).batch}
             onBack={() => navigation.goBack()}
             onPlay={() => navigation.navigate('LessonPlayer')}
             onEnrol={() => navigation.goBack()}
