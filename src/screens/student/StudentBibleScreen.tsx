@@ -3,7 +3,7 @@ import {
   ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View,
 } from 'react-native';
 import {
-  Play, BookOpen, Layers, Search, Check, Flame,
+  Play, BookOpen, Layers, Search, Check, Flame, CheckCircle2, Clock, GraduationCap,
 } from 'lucide-react-native';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { AppBar } from '../../components/AppBar';
@@ -20,7 +20,8 @@ import type { Colors } from '../../theme/colors';
 import { useColors, useThemedStyles } from '../../theme/useThemedStyles';
 import type { Course } from '../../data/types';
 
-type SubTab = 'continue' | 'mine' | 'browse';
+type SubTab   = 'continue' | 'mine' | 'browse';
+type MineTab  = 'progress' | 'enrolled' | 'done';
 
 interface Props {
   onCourse: (c: Course | string) => void;
@@ -30,19 +31,21 @@ interface Props {
 export function StudentBibleScreen({ onCourse, onContinue }: Props) {
   const colors = useColors();
   const styles = useThemedStyles(createStyles);
-  const [tab, setTab] = useState<SubTab>('continue');
 
-  // ── Browse API state ───────────────────────────────────────────────────────
-  const [courses,  setCourses]  = useState<ApiCourse[]>([]);
-  const [loading,  setLoading]  = useState(false);
-  const [q,        setQ]        = useState('');
+  const [tab,     setTab]     = useState<SubTab>('continue');
+  const [mineTab, setMineTab] = useState<MineTab>('progress');
+
+  // ── Browse API state ──────────────────────────────────────────────────────
+  const [courses, setCourses] = useState<ApiCourse[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [q,       setQ]       = useState('');
 
   useEffect(() => {
     if (tab !== 'browse') return;
     let cancelled = false;
     setLoading(true);
     listCourses({ limit: 20 })
-      .then((r) => { if (!cancelled) setCourses(r.data.items); })
+      .then((r)  => { if (!cancelled) setCourses(r.data.items); })
       .catch((err) => {
         if (!cancelled) {
           if (err instanceof ApiError && err.code === 'NETWORK_ERROR') {
@@ -60,8 +63,20 @@ export function StudentBibleScreen({ onCourse, onContinue }: Props) {
     !q || c.title.toLowerCase().includes(q.toLowerCase()),
   );
 
-  const inProgress = COURSES.filter((c) => c.progress > 0);
-  const enrolled   = COURSES.filter((c) => c.progress >= 0);
+  // Course buckets (mock data)
+  const inProgressCourses = COURSES.filter((c) => c.progress > 0 && c.progress < 100);
+  const enrolledCourses   = COURSES.filter((c) => c.progress === 0);
+  const doneCourses       = COURSES.filter((c) => c.progress === 100);
+
+  const MINE_TABS: { id: MineTab; label: string; count: number; Icon: any }[] = [
+    { id: 'progress', label: 'In Progress', count: inProgressCourses.length, Icon: Clock         },
+    { id: 'enrolled', label: 'Enrolled',    count: enrolledCourses.length,   Icon: GraduationCap },
+    { id: 'done',     label: 'Done',        count: doneCourses.length,        Icon: CheckCircle2  },
+  ];
+
+  const mineCourses =
+    mineTab === 'progress' ? inProgressCourses :
+    mineTab === 'enrolled' ? enrolledCourses   : doneCourses;
 
   const SUB_TABS: { id: SubTab; label: string }[] = [
     { id: 'continue', label: 'Continue'    },
@@ -80,7 +95,7 @@ export function StudentBibleScreen({ onCourse, onContinue }: Props) {
         }
       />
 
-      {/* Sub-tab segment bar */}
+      {/* Top segment bar: Continue | My Learning | Browse */}
       <View style={styles.segBar}>
         {SUB_TABS.map((t) => (
           <Pressable
@@ -95,10 +110,9 @@ export function StudentBibleScreen({ onCourse, onContinue }: Props) {
         ))}
       </View>
 
-      {/* ── Continue tab ──────────────────────────────────────────────────── */}
+      {/* ── Continue tab ─────────────────────────────────────────────────── */}
       {tab === 'continue' && (
         <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
-          {/* Resume card */}
           <Pressable onPress={onContinue} style={styles.resumeCard}>
             <View style={styles.resumeGlow} pointerEvents="none" />
             <View style={styles.playWrap}>
@@ -114,39 +128,22 @@ export function StudentBibleScreen({ onCourse, onContinue }: Props) {
             </View>
           </Pressable>
 
-          {/* In-progress courses */}
           <Text style={styles.sectionLabel}>In progress</Text>
-          {inProgress.length === 0 ? (
+          {inProgressCourses.length === 0 ? (
             <EmptyState icon="BookOpen" title="Nothing in progress" body="Start a course to see it here." />
           ) : (
             <View style={styles.courseList}>
-              {inProgress.map((c) => (
-                <Pressable
-                  key={c.id}
-                  style={styles.progressCard}
-                  onPress={() => onCourse(c)}
-                >
-                  <View style={[styles.progressCover, { backgroundColor: colors.brand }]}>
-                    <BookOpen size={24} color={colors.accent} />
-                  </View>
-                  <View style={styles.progressBody}>
-                    <Text style={styles.progressTitle} numberOfLines={2}>{c.title}</Text>
-                    <Text style={styles.progressSub}>{c.lessons} lessons · {c.time}</Text>
-                    <View style={styles.progressBarRow}>
-                      <Progress pct={c.progress} showLabel={false} />
-                      <Text style={styles.progressPct}>{c.progress}%</Text>
-                    </View>
-                  </View>
-                </Pressable>
+              {inProgressCourses.map((c) => (
+                <CourseProgressCard key={c.id} course={c} onPress={() => onCourse(c)} />
               ))}
             </View>
           )}
         </ScrollView>
       )}
 
-      {/* ── My Learning tab ───────────────────────────────────────────────── */}
+      {/* ── My Learning tab ──────────────────────────────────────────────── */}
       {tab === 'mine' && (
-        <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
+        <>
           {/* Week stats */}
           <View style={styles.weekCard}>
             <View style={styles.weekCardGlow} pointerEvents="none" />
@@ -168,8 +165,13 @@ export function StudentBibleScreen({ onCourse, onContinue }: Props) {
                   <View key={i} style={styles.dayCol}>
                     <View style={[
                       styles.dayBox,
-                      { backgroundColor: done ? colors.accent : active ? 'rgba(188,233,85,0.20)' : 'rgba(255,255,255,0.06)',
-                        borderColor: active ? colors.accent : 'transparent', borderWidth: active ? 1 : 0 },
+                      {
+                        backgroundColor: done   ? colors.accent
+                                        : active ? 'rgba(188,233,85,0.20)'
+                                        : 'rgba(255,255,255,0.06)',
+                        borderColor: active ? colors.accent : 'transparent',
+                        borderWidth: active ? 1 : 0,
+                      },
                     ]}>
                       {done && <Check size={11} color={colors.primary} strokeWidth={3} />}
                     </View>
@@ -180,33 +182,61 @@ export function StudentBibleScreen({ onCourse, onContinue }: Props) {
             </View>
           </View>
 
-          {/* Enrolled courses */}
-          <Text style={styles.sectionLabel}>Enrolled courses</Text>
-          {enrolled.length === 0 ? (
-            <EmptyState icon="BookOpen" title="No courses yet" body="Browse Bible School to enroll." />
-          ) : (
-            <View style={styles.courseList}>
-              {enrolled.map((c) => (
-                <Pressable key={c.id} style={styles.progressCard} onPress={() => onCourse(c)}>
-                  <View style={[styles.progressCover, { backgroundColor: colors.brand }]}>
-                    <BookOpen size={24} color={colors.accent} />
-                  </View>
-                  <View style={styles.progressBody}>
-                    <Text style={styles.progressTitle} numberOfLines={2}>{c.title}</Text>
-                    <Text style={styles.progressSub}>{c.lessons} lessons · {c.time}</Text>
-                    <View style={styles.progressBarRow}>
-                      <Progress pct={c.progress} showLabel={false} />
-                      <Text style={styles.progressPct}>{c.progress}%</Text>
+          {/* In Progress | Enrolled | Done sub-tab pills */}
+          <View style={styles.mineTabBar}>
+            {MINE_TABS.map((t) => {
+              const active = mineTab === t.id;
+              return (
+                <Pressable
+                  key={t.id}
+                  onPress={() => setMineTab(t.id)}
+                  style={[styles.minePill, active && styles.minePillActive]}
+                >
+                  <t.Icon
+                    size={13}
+                    color={active ? colors.primary : colors.bodyGreen}
+                    strokeWidth={2}
+                  />
+                  <Text style={[styles.minePillLabel, active && styles.minePillLabelActive]}>
+                    {t.label}
+                  </Text>
+                  {t.count > 0 && (
+                    <View style={[styles.mineBadge, active && styles.mineBadgeActive]}>
+                      <Text style={[styles.mineBadgeText, active && styles.mineBadgeTextActive]}>
+                        {t.count}
+                      </Text>
                     </View>
-                  </View>
+                  )}
                 </Pressable>
-              ))}
-            </View>
-          )}
-        </ScrollView>
+              );
+            })}
+          </View>
+
+          <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
+            {mineCourses.length === 0 ? (
+              <EmptyState
+                icon={mineTab === 'done' ? 'Award' : 'BookOpen'}
+                title={
+                  mineTab === 'progress' ? 'Nothing in progress'  :
+                  mineTab === 'enrolled' ? 'No courses enrolled'  : 'No completed courses yet'
+                }
+                body={
+                  mineTab === 'progress' ? 'Open a course to start learning.'        :
+                  mineTab === 'enrolled' ? 'Browse Bible School and request enrolment.' : 'Finish a course to see it here.'
+                }
+              />
+            ) : (
+              <View style={styles.courseList}>
+                {mineCourses.map((c) => (
+                  <CourseProgressCard key={c.id} course={c} onPress={() => onCourse(c)} done={mineTab === 'done'} />
+                ))}
+              </View>
+            )}
+          </ScrollView>
+        </>
       )}
 
-      {/* ── Browse tab ────────────────────────────────────────────────────── */}
+      {/* ── Browse tab ───────────────────────────────────────────────────── */}
       {tab === 'browse' && (
         <>
           <View style={styles.searchBar}>
@@ -264,96 +294,105 @@ export function StudentBibleScreen({ onCourse, onContinue }: Props) {
   );
 }
 
+// ── Shared course progress card ───────────────────────────────────────────────
+function CourseProgressCard({ course: c, onPress, done }: { course: Course; onPress: () => void; done?: boolean }) {
+  const colors = useColors();
+  const styles = useThemedStyles(createStyles);
+  return (
+    <Pressable style={styles.progressCard} onPress={onPress}>
+      <View style={[styles.progressCover, { backgroundColor: colors.brand }]}>
+        {done
+          ? <CheckCircle2 size={24} color={colors.accent} />
+          : <BookOpen     size={24} color={colors.accent} />}
+      </View>
+      <View style={styles.progressBody}>
+        <Text style={styles.progressTitle} numberOfLines={2}>{c.title}</Text>
+        <Text style={styles.progressSub}>{c.lessons} lessons · {c.time}</Text>
+        {done ? (
+          <View style={styles.doneChip}>
+            <CheckCircle2 size={11} color={colors.successDeep} />
+            <Text style={styles.doneChipText}>Completed</Text>
+          </View>
+        ) : (
+          <View style={styles.progressBarRow}>
+            <Progress pct={c.progress} showLabel={false} />
+            <Text style={styles.progressPct}>{c.progress}%</Text>
+          </View>
+        )}
+      </View>
+    </Pressable>
+  );
+}
+
 const createStyles = (colors: Colors) => StyleSheet.create({
-  // ── Segment bar ───────────────────────────────────────────────────────────
-  segBar: {
-    flexDirection: 'row', gap: 6, paddingHorizontal: 16, paddingVertical: 10,
-    backgroundColor: colors.surface,
-    borderBottomColor: colors.stroke, borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  seg: {
-    flex: 1, paddingVertical: 8, borderRadius: 10,
-    backgroundColor: colors.lightGray, alignItems: 'center',
-  },
+  // Top segment bar
+  segBar:         { flexDirection: 'row', gap: 6, paddingHorizontal: 16, paddingVertical: 10, backgroundColor: colors.surface, borderBottomColor: colors.stroke, borderBottomWidth: StyleSheet.hairlineWidth },
+  seg:            { flex: 1, paddingVertical: 8, borderRadius: 10, backgroundColor: colors.lightGray, alignItems: 'center' },
   segActive:      { backgroundColor: colors.brand },
   segLabel:       { fontSize: 12, fontWeight: '700', color: colors.bodyGreen },
   segLabelActive: { color: colors.white },
 
-  // ── Shared body ───────────────────────────────────────────────────────────
-  body:        { padding: 16, gap: 14, paddingBottom: 100 },
-  sectionLabel:{ fontSize: 11, fontWeight: '600', color: colors.muted, textTransform: 'uppercase', letterSpacing: 0.8 },
-  courseList:  { gap: 12 },
+  // Shared
+  body:         { padding: 16, gap: 14, paddingBottom: 100 },
+  sectionLabel: { fontSize: 11, fontWeight: '600', color: colors.muted, textTransform: 'uppercase', letterSpacing: 0.8 },
+  courseList:   { gap: 12 },
 
-  // ── Continue tab ──────────────────────────────────────────────────────────
-  resumeCard: {
-    backgroundColor: colors.brand, borderRadius: 16, padding: 14,
-    flexDirection: 'row', gap: 12, alignItems: 'center', overflow: 'hidden',
-  },
-  resumeGlow: {
-    position: 'absolute', top: -30, right: -30,
-    width: 120, height: 120, borderRadius: 60,
-    backgroundColor: 'rgba(188,233,85,0.12)',
-  },
-  playWrap: {
-    width: 52, height: 52, borderRadius: 14,
-    backgroundColor: 'rgba(188,233,85,0.14)',
-    alignItems: 'center', justifyContent: 'center',
-  },
+  // Continue tab
+  resumeCard: { backgroundColor: colors.brand, borderRadius: 16, padding: 14, flexDirection: 'row', gap: 12, alignItems: 'center', overflow: 'hidden' },
+  resumeGlow: { position: 'absolute', top: -30, right: -30, width: 120, height: 120, borderRadius: 60, backgroundColor: 'rgba(188,233,85,0.12)' },
+  playWrap:   { width: 52, height: 52, borderRadius: 14, backgroundColor: 'rgba(188,233,85,0.14)', alignItems: 'center', justifyContent: 'center' },
   resumeEyebrow: { fontSize: 10, color: colors.accent, fontWeight: '700', letterSpacing: 0.6 },
   resumeTitle:   { fontSize: 14, fontWeight: '700', color: colors.white, marginTop: 2 },
   resumeNum:     { fontSize: 11, color: 'rgba(255,255,255,0.6)', marginTop: 2 },
   resumeBar:     { marginTop: 8 },
 
-  // ── Progress card (shared between Continue + My Learning) ─────────────────
-  progressCard: {
-    backgroundColor: colors.surface,
-    borderColor: colors.stroke, borderWidth: 1,
-    borderRadius: 16, overflow: 'hidden',
-    flexDirection: 'row',
-    ...shadows.xs,
-  },
-  progressCover: { width: 88, alignItems: 'center', justifyContent: 'center' },
-  progressBody:  { flex: 1, padding: 12, gap: 4 },
-  progressTitle: { fontSize: 14, fontWeight: '700', color: colors.primary, letterSpacing: -0.2 },
-  progressSub:   { fontSize: 11, color: colors.bodyGreen },
-  progressBarRow:{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4 },
-  progressPct:   { fontSize: 11, fontWeight: '700', color: colors.primary, width: 32, textAlign: 'right' },
+  // Progress card
+  progressCard: { backgroundColor: colors.surface, borderColor: colors.stroke, borderWidth: 1, borderRadius: 16, overflow: 'hidden', flexDirection: 'row', ...shadows.xs },
+  progressCover:  { width: 88, alignItems: 'center', justifyContent: 'center' },
+  progressBody:   { flex: 1, padding: 12, gap: 4 },
+  progressTitle:  { fontSize: 14, fontWeight: '700', color: colors.primary, letterSpacing: -0.2 },
+  progressSub:    { fontSize: 11, color: colors.bodyGreen },
+  progressBarRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4 },
+  progressPct:    { fontSize: 11, fontWeight: '700', color: colors.primary, width: 32, textAlign: 'right' },
+  doneChip:       { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 },
+  doneChipText:   { fontSize: 11, fontWeight: '700', color: colors.successDeep },
 
-  // ── My Learning week card ─────────────────────────────────────────────────
-  weekCard: {
-    backgroundColor: colors.brand, borderRadius: 16, padding: 14, gap: 12, overflow: 'hidden',
-  },
-  weekCardGlow: {
-    position: 'absolute', top: -40, right: -40,
-    width: 160, height: 160, borderRadius: 80,
-    backgroundColor: 'rgba(188,233,85,0.10)',
-  },
-  weekRow:   { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  weekLabel: { fontSize: 10, color: colors.accent, fontWeight: '700', letterSpacing: 0.6 },
-  weekValue: { fontSize: 15, fontWeight: '700', color: colors.white, marginTop: 2 },
-  weekSub:   { fontSize: 11, color: 'rgba(255,255,255,0.65)', marginTop: 2 },
-  flameBox: {
-    width: 44, height: 44, borderRadius: 12,
-    backgroundColor: 'rgba(188,233,85,0.14)',
-    alignItems: 'center', justifyContent: 'center',
-  },
-  dayRow:  { flexDirection: 'row', gap: 6 },
-  dayCol:  { flex: 1, alignItems: 'center', gap: 4 },
-  dayBox: {
-    width: 32, height: 32, borderRadius: 8,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  dayLabel:{ fontSize: 10, color: 'rgba(255,255,255,0.5)', fontWeight: '600' },
+  // My Learning week card
+  weekCard:     { marginHorizontal: 16, marginTop: 12, backgroundColor: colors.brand, borderRadius: 16, padding: 14, gap: 12, overflow: 'hidden' },
+  weekCardGlow: { position: 'absolute', top: -40, right: -40, width: 160, height: 160, borderRadius: 80, backgroundColor: 'rgba(188,233,85,0.10)' },
+  weekRow:      { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  weekLabel:    { fontSize: 10, color: colors.accent, fontWeight: '700', letterSpacing: 0.6 },
+  weekValue:    { fontSize: 15, fontWeight: '700', color: colors.white, marginTop: 2 },
+  weekSub:      { fontSize: 11, color: 'rgba(255,255,255,0.65)', marginTop: 2 },
+  flameBox:     { width: 44, height: 44, borderRadius: 12, backgroundColor: 'rgba(188,233,85,0.14)', alignItems: 'center', justifyContent: 'center' },
+  dayRow:       { flexDirection: 'row', gap: 6 },
+  dayCol:       { flex: 1, alignItems: 'center', gap: 4 },
+  dayBox:       { width: 32, height: 32, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  dayLabel:     { fontSize: 10, color: 'rgba(255,255,255,0.5)', fontWeight: '600' },
 
-  // ── Browse tab ────────────────────────────────────────────────────────────
-  searchBar:    { paddingHorizontal: 16, paddingVertical: 10 },
-  countText:    { fontSize: 13, color: colors.bodyGreen, fontWeight: '600', marginBottom: -2 },
-  browseCard: {
-    backgroundColor: colors.surface,
-    borderColor: colors.stroke, borderWidth: 1,
-    borderRadius: 16, overflow: 'hidden',
-    ...shadows.xs,
+  // My Learning inner tab pills
+  mineTabBar: {
+    flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingVertical: 12,
   },
+  minePill: {
+    flexDirection: 'row', alignItems: 'center', gap: 6,
+    paddingHorizontal: 12, paddingVertical: 7,
+    borderRadius: 9999,
+    backgroundColor: colors.lightGray,
+    borderColor: colors.stroke, borderWidth: 1,
+  },
+  minePillActive:      { backgroundColor: colors.accent, borderColor: colors.accent },
+  minePillLabel:       { fontSize: 12, fontWeight: '700', color: colors.bodyGreen },
+  minePillLabelActive: { color: colors.primary },
+  mineBadge:           { paddingHorizontal: 6, paddingVertical: 1, borderRadius: 9999, backgroundColor: colors.surface },
+  mineBadgeActive:     { backgroundColor: 'rgba(21,42,36,0.15)' },
+  mineBadgeText:       { fontSize: 10, fontWeight: '700', color: colors.muted },
+  mineBadgeTextActive: { color: colors.primary },
+
+  // Browse tab
+  searchBar:           { paddingHorizontal: 16, paddingVertical: 10 },
+  countText:           { fontSize: 13, color: colors.bodyGreen, fontWeight: '600', marginBottom: -2 },
+  browseCard:          { backgroundColor: colors.surface, borderColor: colors.stroke, borderWidth: 1, borderRadius: 16, overflow: 'hidden', ...shadows.xs },
   browseCover:         { width: '100%', height: 130, backgroundColor: colors.lightGray },
   browseCoverFallback: { alignItems: 'center', justifyContent: 'center', backgroundColor: colors.brand },
   browseCardBody:      { padding: 12, gap: 6 },

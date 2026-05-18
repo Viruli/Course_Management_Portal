@@ -9,6 +9,7 @@ import { ProfileScreen } from '../screens/student/ProfileScreen';
 import { MemberCellsScreen } from '../screens/member/MemberCellsScreen';
 import { MemberCellDetailScreen } from '../screens/member/MemberCellDetailScreen';
 import { CourseDetailScreen } from '../screens/student/CourseDetailScreen';
+import { StudentSubjectScreen } from '../screens/student/StudentSubjectScreen';
 import { LessonPlayerScreen } from '../screens/student/LessonPlayerScreen';
 import { NotificationsScreen } from '../screens/student/NotificationsScreen';
 import { EditProfileScreen } from '../screens/shared/EditProfileScreen';
@@ -128,9 +129,15 @@ export function StudentTabs() {
             onBack={() => navigation.goBack()}
             onPlay={() => navigation.navigate('LessonPlayer')}
             onEnrol={() => navigation.goBack()}
+            onSubject={(subject, semesterTitle) =>
+              navigation.navigate('SubjectDetail', { subject, semesterTitle })
+            }
           />
         )}
       </Stack.Screen>
+
+      {/* Subject detail */}
+      <Stack.Screen name="SubjectDetail" component={StudentSubjectScreen as any} />
 
       <Stack.Screen name="LessonPlayer">
         {({ navigation }) => (

@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import {
-  ArrowLeft, Bookmark, Share2, Star, MessageCircle,
+  ArrowLeft, Bookmark, Share2, Star,
   Video, Clock, FileText, Award, Check, CheckCircle, PlayCircle,
-  Plus, Play, ChevronDown, ChevronUp, GraduationCap, BookOpen, Paperclip, TvMinimalPlay,
+  Plus, Play, ChevronDown, ChevronUp, ChevronRight, GraduationCap, BookOpen, Paperclip, TvMinimalPlay,
 } from 'lucide-react-native';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { AppBar } from '../../components/AppBar';
@@ -21,14 +21,15 @@ import { useColors, useThemedStyles } from '../../theme/useThemedStyles';
 import type { Course, BuilderSemester, BuilderLesson } from '../../data/types';
 
 interface Props {
-  courseId?: string;   // when provided, fetch real data
-  course?: Course;     // legacy mock path — kept for backward compat
+  courseId?: string;
+  course?: Course;
   onBack: () => void;
   onPlay: () => void;
   onEnrol: () => void;
+  onSubject?: (subject: any, semesterTitle: string) => void;
 }
 
-export function CourseDetailScreen({ courseId, course, onBack, onPlay, onEnrol }: Props) {
+export function CourseDetailScreen({ courseId, course, onBack, onPlay, onEnrol, onSubject }: Props) {
   const colors = useColors();
   const styles = useThemedStyles(createStyles);
   const [tab, setTab] = useState('overview');
@@ -64,7 +65,6 @@ export function CourseDetailScreen({ courseId, course, onBack, onPlay, onEnrol }
     });
   };
   const handleShare = () => toast.info(`Sharing "${title}"…`);
-  const handleMessageInstructor = () => toast.info(`Opening chat with the instructor.`);
 
   // Curriculum: use real API semesters when available, fall back to mock
   const curriculum = apiCourse?.semesters ?? (SAMPLE_BUILDER_COURSE.semesters as any[]);
@@ -108,14 +108,6 @@ export function CourseDetailScreen({ courseId, course, onBack, onPlay, onEnrol }
             <Text style={styles.metaT}>{course?.lessons ?? (apiCourse?.semesters?.length ?? 0)} {course ? 'lessons' : 'semesters'}</Text>
           </View>
 
-          <Pressable style={styles.instructorRow} onPress={handleMessageInstructor}>
-            <Avatar size={40} name={apiCourse?.createdByName ?? course?.instructor ?? 'Instructor'} variant="dark" />
-            <View style={{ flex: 1 }}>
-              <Text style={styles.instructorLabel}>Instructor</Text>
-              <Text style={styles.instructorName}>{apiCourse?.createdByName ?? course?.instructor ?? '—'}</Text>
-            </View>
-            <MessageCircle size={18} color={colors.bodyGreen} />
-          </Pressable>
         </View>
 
         <View style={styles.tabsWrap}>
@@ -173,7 +165,11 @@ export function CourseDetailScreen({ courseId, course, onBack, onPlay, onEnrol }
           )}
 
           {tab === 'curriculum' && (
-            <CurriculumTree semesters={curriculum} onPlayActive={onPlay} />
+            <CurriculumTree
+              semesters={curriculum}
+              onPlayActive={onPlay}
+              onSubject={onSubject}
+            />
           )}
 
           {tab === 'reviews' && (
@@ -235,10 +231,15 @@ export function CourseDetailScreen({ courseId, course, onBack, onPlay, onEnrol }
   );
 }
 
-function CurriculumTree({ semesters, onPlayActive }: { semesters: BuilderSemester[]; onPlayActive: () => void }) {
+function CurriculumTree({
+  semesters, onPlayActive, onSubject,
+}: {
+  semesters: BuilderSemester[];
+  onPlayActive: () => void;
+  onSubject?: (subject: any, semesterTitle: string) => void;
+}) {
   const colors = useColors();
   const styles = useThemedStyles(createStyles);
-  // First semester open by default.
   const [open, setOpen] = useState<Record<string, boolean>>(() => {
     const init: Record<string, boolean> = {};
     if (semesters[0]) init[semesters[0].id] = true;
@@ -248,9 +249,9 @@ function CurriculumTree({ semesters, onPlayActive }: { semesters: BuilderSemeste
   return (
     <View style={{ gap: 10 }}>
       {semesters.map((sem, i) => {
-        const isOpen = !!open[sem.id];
+        const isOpen       = !!open[sem.id];
         const subjectCount = sem.subjects.length;
-        const lessonCount = sem.subjects.reduce((n, s) => n + s.lessons.length, 0);
+        const lessonCount  = sem.subjects.reduce((n, s) => n + s.lessons.length, 0);
         return (
           <View key={sem.id} style={styles.curSemester}>
             <Pressable
@@ -275,13 +276,20 @@ function CurriculumTree({ semesters, onPlayActive }: { semesters: BuilderSemeste
               <View style={styles.curSemBody}>
                 {sem.subjects.map((sub) => (
                   <View key={sub.id} style={styles.curSubject}>
-                    <View style={styles.curSubjectHead}>
+                    {/* Subject header — tappable when onSubject is provided */}
+                    <Pressable
+                      style={styles.curSubjectHead}
+                      onPress={onSubject ? () => onSubject(sub, sem.title) : undefined}
+                    >
                       <View style={styles.curSubjectIco}>
                         <BookOpen size={13} color={colors.primary} />
                       </View>
                       <Text style={styles.curSubjectTitle}>{sub.title}</Text>
                       <Text style={styles.curSubjectCount}>{sub.lessons.length}</Text>
-                    </View>
+                      {onSubject && (
+                        <ChevronRight size={14} color={colors.bodyGreen} />
+                      )}
+                    </Pressable>
                     {sub.lessons.map((lesson, lessonIdx) => (
                       <CurriculumLesson
                         key={lesson.id}
