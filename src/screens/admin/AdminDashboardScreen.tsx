@@ -15,7 +15,7 @@ import { useNotificationsStore } from '../../store/notificationsStore';
 import type { Colors } from '../../theme/colors';
 import { useColors, useThemedStyles } from '../../theme/useThemedStyles';
 import type { AuditTone } from '../../data/types';
-import { Clock } from 'lucide-react-native';
+import { Clock, Users as CellsIco } from 'lucide-react-native';
 
 interface Props {
   onTabChange: (tab: 'dashboard' | 'registrations' | 'enrolments' | 'courses' | 'more') => void;
@@ -34,7 +34,7 @@ export function AdminDashboardScreen({ onTabChange, onBell, onOpenAudit, onOpenP
   const pendingReg = useApprovalsStore((s) => s.registrations.filter((r) => r.state === 'pending'));
   const pendingEnrCount = useApprovalsStore((s) => s.enrolments.filter((e) => e.state === 'pending').length);
   const unread = useNotificationsStore((s) => s.byAudience.admin.filter((n) => !n.read).length);
-  const total = pendingReg.length + pendingEnrCount;
+  const total       = pendingReg.length + pendingEnrCount;
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface2 }}>
@@ -44,7 +44,7 @@ export function AdminDashboardScreen({ onTabChange, onBell, onOpenAudit, onOpenP
 
           {/* Clean title bar — brand on left, bell + avatar on right */}
           <View style={styles.titleBar}>
-            <Text style={styles.brand}>EduPath</Text>
+            <Text style={styles.brand}>TCCR</Text>
             <View style={styles.titleBarActions}>
               <IconBtn dark badge={unread} onPress={onBell}>
                 <Bell size={18} color={colors.white} />
@@ -73,7 +73,7 @@ export function AdminDashboardScreen({ onTabChange, onBell, onOpenAudit, onOpenP
                 <Text style={styles.queueDelta}>+2 today</Text>
               </View>
               <Text style={styles.queueVal}>{pendingReg.length}</Text>
-              <Text style={styles.queueLabel}>Sign-ups pending</Text>
+              <Text style={styles.queueLabel}>Student requests</Text>
             </Pressable>
             <Pressable style={styles.queueCard} onPress={() => onTabChange('enrolments')}>
               <View style={styles.queueHead}>
@@ -94,9 +94,9 @@ export function AdminDashboardScreen({ onTabChange, onBell, onOpenAudit, onOpenP
             <Text style={styles.sectionSub}>Last 7 days</Text>
           </View>
           <View style={styles.statsRow}>
-            <Stat icon="Users" label="Active students" value="1,284" delta="+8%" />
-            <Stat icon="BookOpen" label="Live courses" value="18" />
-            <Stat icon="CheckCircle" label="Lessons done" value="3.4k" delta="+12%" />
+            <Stat icon="Users"       label="Members"     value="312"   delta="+8%" />
+            <Stat icon="BookOpen"    label="Courses"     value="18" />
+            <Stat icon="CheckCircle" label="Cells active" value="21"   delta="+2" />
           </View>
 
           <SectionHeader title="Recent queue" actionLabel="View all" onAction={() => onTabChange('registrations')} />

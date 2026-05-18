@@ -1,10 +1,10 @@
 import React from 'react';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { LanguagePickerScreen } from '../screens/auth/LanguagePickerScreen';
 import { SplashScreen } from '../screens/auth/SplashScreen';
 import { OnboardingScreen } from '../screens/auth/OnboardingScreen';
 import { SignInScreen } from '../screens/auth/SignInScreen';
 import { SignUpScreen } from '../screens/auth/SignUpScreen';
-import { PendingScreen } from '../screens/auth/PendingScreen';
 import { PasswordResetScreen } from '../screens/auth/PasswordResetScreen';
 
 const Stack = createNativeStackNavigator();
@@ -12,9 +12,15 @@ const Stack = createNativeStackNavigator();
 export function AuthFlow() {
   return (
     <Stack.Navigator
-      initialRouteName="Splash"
+      initialRouteName="Language"
       screenOptions={{ headerShown: false, animation: 'slide_from_right' }}
     >
+      <Stack.Screen name="Language">
+        {({ navigation }) => (
+          <LanguagePickerScreen onContinue={() => navigation.navigate('Splash')} />
+        )}
+      </Stack.Screen>
+
       <Stack.Screen name="Splash">
         {({ navigation }) => (
           <SplashScreen
@@ -46,21 +52,9 @@ export function AuthFlow() {
           <SignUpScreen
             onBack={() => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Splash'))}
             onSwitchToSignIn={() => navigation.navigate('SignIn')}
-            onSubmit={(message) => navigation.navigate('Pending', { message })}
+            onSubmit={() => {}}
           />
         )}
-      </Stack.Screen>
-
-      <Stack.Screen name="Pending">
-        {({ navigation, route }) => {
-          const message = (route.params as { message?: string } | undefined)?.message;
-          return (
-            <PendingScreen
-              message={message}
-              onSignOut={() => navigation.popToTop()}
-            />
-          );
-        }}
       </Stack.Screen>
 
       <Stack.Screen name="PasswordReset">
