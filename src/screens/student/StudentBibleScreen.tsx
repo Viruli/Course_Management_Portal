@@ -26,6 +26,23 @@ import type { Course } from '../../data/types';
 type SubTab  = 'continue' | 'mine' | 'browse' | 'requests';
 type MineTab = 'progress' | 'enrolled' | 'done';
 
+// Demo course pinned at the top of Browse — lets you test the batch-selection
+// flow even when the V1 API has no batches on its courses.
+const DEMO_COURSE: ApiCourse & { _demo: true } = {
+  _demo:        true,
+  id:           'demo-foundations-of-faith',
+  title:        'Foundations of Faith',
+  description:  'A 2-semester study covering salvation, prayer, scripture and the Spirit. Designed for new believers in the TCCR family.',
+  state:        'published',
+  semesterCount: 2,
+  createdBy:    'demo',
+  publishedAt:  '2026-01-01T00:00:00.000Z',
+  deletedAt:    null,
+  createdAt:    '2026-01-01T00:00:00.000Z',
+  updatedAt:    '2026-01-01T00:00:00.000Z',
+  coverImageUrl: null,
+};
+
 interface Props {
   onCourse: (c: Course | string) => void;
   onEnrolledCourse: (c: Course | string, batch?: string) => void;
@@ -101,7 +118,8 @@ export function StudentBibleScreen({ onCourse, onEnrolledCourse, onContinue }: P
     return () => { cancelled = true; };
   }, [tab]);
 
-  const filteredCourses = courses.filter((c) =>
+  // Always prepend the demo course so batch-select UI can be verified
+  const filteredCourses = [DEMO_COURSE, ...courses].filter((c) =>
     !q || c.title.toLowerCase().includes(q.toLowerCase()),
   );
 
@@ -302,33 +320,50 @@ export function StudentBibleScreen({ onCourse, onEnrolledCourse, onContinue }: P
                   {filteredCourses.length} course{filteredCourses.length === 1 ? '' : 's'}
                 </Text>
                 <View style={styles.courseList}>
-                  {filteredCourses.map((c) => (
-                    <Pressable
-                      key={c.id}
-                      style={({ pressed }) => [styles.browseCard, { opacity: pressed ? 0.88 : 1 }]}
-                      onPress={() => onCourse(c.id)}
-                    >
-                      {c.coverImageUrl ? (
-                        <Image source={{ uri: c.coverImageUrl }} style={styles.browseCover} resizeMode="cover" />
-                      ) : (
-                        <View style={[styles.browseCover, styles.browseCoverFallback]}>
-                          <Layers size={28} color={colors.accent} />
+                  {filteredCourses.map((c) => {
+                    const isDemo = (c as any)._demo === true;
+                    return (
+                      <Pressable
+                        key={c.id}
+                        style={({ pressed }) => [
+                          styles.browseCard,
+                          isDemo && styles.browseCardDemo,
+                          { opacity: pressed ? 0.88 : 1 },
+                        ]}
+                        onPress={() => onCourse(c.id)}
+                      >
+                        {c.coverImageUrl ? (
+                          <Image source={{ uri: c.coverImageUrl }} style={styles.browseCover} resizeMode="cover" />
+                        ) : (
+                          <View style={[styles.browseCover, isDemo ? styles.browseCoverDemo : styles.browseCoverFallback]}>
+                            <BookOpen size={28} color={colors.accent} />
+                          </View>
+                        )}
+                        <View style={styles.browseCardBody}>
+                          <View style={styles.browseCardTitleRow}>
+                            <Text numberOfLines={2} style={[styles.browseTitle, { flex: 1 }]}>{c.title}</Text>
+                            {isDemo && (
+                              <View style={styles.demoBadge}>
+                                <Text style={styles.demoBadgeText}>Demo</Text>
+                              </View>
+                            )}
+                          </View>
+                          {c.description ? (
+                            <Text numberOfLines={2} style={styles.browseDesc}>{c.description}</Text>
+                          ) : null}
+                          <View style={styles.browseMeta}>
+                            <Layers size={11} color={colors.bodyGreen} />
+                            <Text style={styles.browseMetaText}>
+                              {c.semesterCount} semester{c.semesterCount === 1 ? '' : 's'}
+                            </Text>
+                            {isDemo && (
+                              <Text style={styles.demoHint}>· Tap to test batch selection</Text>
+                            )}
+                          </View>
                         </View>
-                      )}
-                      <View style={styles.browseCardBody}>
-                        <Text numberOfLines={2} style={styles.browseTitle}>{c.title}</Text>
-                        {c.description ? (
-                          <Text numberOfLines={2} style={styles.browseDesc}>{c.description}</Text>
-                        ) : null}
-                        <View style={styles.browseMeta}>
-                          <Layers size={11} color={colors.bodyGreen} />
-                          <Text style={styles.browseMetaText}>
-                            {c.semesterCount} semester{c.semesterCount === 1 ? '' : 's'}
-                          </Text>
-                        </View>
-                      </View>
-                    </Pressable>
-                  ))}
+                      </Pressable>
+                    );
+                  })}
                 </View>
               </>
             )}
@@ -541,13 +576,19 @@ const createStyles = (colors: Colors) => StyleSheet.create({
   searchBar:           { paddingHorizontal: 16, paddingVertical: 10 },
   countText:           { fontSize: 13, color: colors.bodyGreen, fontWeight: '600', marginBottom: -2 },
   browseCard:          { backgroundColor: colors.surface, borderColor: colors.stroke, borderWidth: 1, borderRadius: 16, overflow: 'hidden', ...shadows.xs },
+  browseCardDemo:      { borderColor: colors.accent, borderWidth: 1.5 },
   browseCover:         { width: '100%', height: 130, backgroundColor: colors.lightGray },
   browseCoverFallback: { alignItems: 'center', justifyContent: 'center', backgroundColor: colors.brand },
+  browseCoverDemo:     { alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(21,42,36,0.85)' },
   browseCardBody:      { padding: 12, gap: 6 },
+  browseCardTitleRow:  { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
   browseTitle:         { fontSize: 15, fontWeight: '700', color: colors.primary, letterSpacing: -0.2 },
   browseDesc:          { fontSize: 12, color: colors.bodyGreen, lineHeight: 17 },
   browseMeta:          { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
   browseMetaText:      { fontSize: 11, fontWeight: '500', color: colors.bodyGreen },
+  demoBadge:           { paddingHorizontal: 7, paddingVertical: 3, borderRadius: 6, backgroundColor: colors.accent },
+  demoBadgeText:       { fontSize: 10, fontWeight: '800', color: colors.primary, letterSpacing: 0.3 },
+  demoHint:            { fontSize: 11, color: colors.accent, fontWeight: '600' },
 
   // Request cards
   reqCard:          { backgroundColor: colors.surface, borderColor: colors.stroke, borderWidth: 1, borderRadius: 16, padding: 14, gap: 12 },
