@@ -233,14 +233,14 @@ export function StudentBibleScreen({ onCourse, onEnrolledCourse, onContinue }: P
             </View>
           </View>
 
-          {/* In Progress | Enrolled | Done pills */}
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.mineTabBar}>
+          {/* In Progress | Enrolled | Done pills — fixed View so height never shifts */}
+          <View style={styles.mineTabBar}>
             {MINE_TABS.map((t) => {
               const active = mineTab === t.id;
               return (
                 <Pressable key={t.id} onPress={() => setMineTab(t.id)} style={[styles.minePill, active && styles.minePillActive]}>
                   <t.Icon size={13} color={active ? colors.primary : colors.bodyGreen} strokeWidth={2} />
-                  <Text style={[styles.minePillLabel, active && styles.minePillLabelActive]}>{t.label}</Text>
+                  <Text numberOfLines={1} style={[styles.minePillLabel, active && styles.minePillLabelActive]}>{t.label}</Text>
                   {t.count > 0 && (
                     <View style={[styles.mineBadge, active && styles.mineBadgeActive]}>
                       <Text style={[styles.mineBadgeText, active && styles.mineBadgeTextActive]}>{t.count}</Text>
@@ -249,7 +249,7 @@ export function StudentBibleScreen({ onCourse, onEnrolledCourse, onContinue }: P
                 </Pressable>
               );
             })}
-          </ScrollView>
+          </View>
 
           <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
             {mineCourses.length === 0 ? (
@@ -528,7 +528,7 @@ const createStyles = (colors: Colors) => StyleSheet.create({
 
   // My Learning inner pills
   mineTabBar:          { flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingVertical: 12 },
-  minePill:            { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 9999, backgroundColor: colors.lightGray, borderColor: colors.stroke, borderWidth: 1 },
+  minePill:            { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, paddingVertical: 8, borderRadius: 9999, backgroundColor: colors.lightGray, borderColor: colors.stroke, borderWidth: 1, overflow: 'hidden' },
   minePillActive:      { backgroundColor: colors.accent, borderColor: colors.accent },
   minePillLabel:       { fontSize: 12, fontWeight: '700', color: colors.bodyGreen },
   minePillLabelActive: { color: colors.primary },
