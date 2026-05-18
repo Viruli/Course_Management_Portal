@@ -3,7 +3,9 @@ import {
   ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View,
 } from 'react-native';
 import {
-  Play, BookOpen, Layers, Search, Check, Flame, CheckCircle2, Clock, GraduationCap,
+  Play, BookOpen, Layers, Search, Check, Flame,
+  CheckCircle2, Clock, GraduationCap, ClipboardList,
+  ChevronRight, AlertCircle, XCircle,
 } from 'lucide-react-native';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { AppBar } from '../../components/AppBar';
@@ -11,6 +13,7 @@ import { IconBtn } from '../../components/IconBtn';
 import { SearchField } from '../../components/SearchField';
 import { Progress } from '../../components/Progress';
 import { EmptyState } from '../../components/EmptyState';
+import { Badge } from '../../components/Badge';
 import { COURSES, LESSON } from '../../data/mock';
 import { listCourses, ApiCourse } from '../../services/courses';
 import { ApiError } from '../../services/api';
@@ -20,22 +23,61 @@ import type { Colors } from '../../theme/colors';
 import { useColors, useThemedStyles } from '../../theme/useThemedStyles';
 import type { Course } from '../../data/types';
 
-type SubTab   = 'continue' | 'mine' | 'browse';
-type MineTab  = 'progress' | 'enrolled' | 'done';
+type SubTab  = 'continue' | 'mine' | 'browse' | 'requests';
+type MineTab = 'progress' | 'enrolled' | 'done';
 
 interface Props {
   onCourse: (c: Course | string) => void;
+  onEnrolledCourse: (c: Course | string) => void;
   onContinue: () => void;
 }
 
-export function StudentBibleScreen({ onCourse, onContinue }: Props) {
+// Mock batch assignment per course id
+const MOCK_BATCH: Record<string, string> = {
+  math: 'March 2026 Batch',
+  sci:  'March 2026 Batch',
+  lit:  'June 2026 Batch',
+  soc:  'June 2026 Batch',
+  lang: 'July 2026 Batch',
+  cs:   'July 2026 Batch',
+};
+
+// Mock student requests (role request + enrolment requests)
+const MOCK_REQUESTS = [
+  {
+    id: 'sr1', type: 'role' as const,
+    title: 'Student role request',
+    sub: 'Request to join Bible School',
+    status: 'approved' as const, submittedAt: 'Feb 12, 2026', decidedAt: 'Feb 13, 2026',
+  },
+  {
+    id: 'er1', type: 'enrolment' as const,
+    title: 'Foundations of Faith',
+    sub: 'March 2026 Batch',
+    status: 'active' as const, submittedAt: 'Feb 14, 2026', decidedAt: 'Feb 15, 2026',
+  },
+  {
+    id: 'er2', type: 'enrolment' as const,
+    title: 'Discipleship 101',
+    sub: 'June 2026 Batch',
+    status: 'pending' as const, submittedAt: 'May 10, 2026', decidedAt: undefined,
+  },
+  {
+    id: 'er3', type: 'enrolment' as const,
+    title: 'Leadership Track — G12',
+    sub: 'July 2026 Batch',
+    status: 'rejected' as const, submittedAt: 'Apr 3, 2026', decidedAt: 'Apr 5, 2026',
+  },
+];
+
+export function StudentBibleScreen({ onCourse, onEnrolledCourse, onContinue }: Props) {
   const colors = useColors();
   const styles = useThemedStyles(createStyles);
 
   const [tab,     setTab]     = useState<SubTab>('continue');
   const [mineTab, setMineTab] = useState<MineTab>('progress');
 
-  // ── Browse API state ──────────────────────────────────────────────────────
+  // Browse API state
   const [courses, setCourses] = useState<ApiCourse[]>([]);
   const [loading, setLoading] = useState(false);
   const [q,       setQ]       = useState('');
@@ -63,7 +105,6 @@ export function StudentBibleScreen({ onCourse, onContinue }: Props) {
     !q || c.title.toLowerCase().includes(q.toLowerCase()),
   );
 
-  // Course buckets (mock data)
   const inProgressCourses = COURSES.filter((c) => c.progress > 0 && c.progress < 100);
   const enrolledCourses   = COURSES.filter((c) => c.progress === 0);
   const doneCourses       = COURSES.filter((c) => c.progress === 100);
@@ -71,17 +112,20 @@ export function StudentBibleScreen({ onCourse, onContinue }: Props) {
   const MINE_TABS: { id: MineTab; label: string; count: number; Icon: any }[] = [
     { id: 'progress', label: 'In Progress', count: inProgressCourses.length, Icon: Clock         },
     { id: 'enrolled', label: 'Enrolled',    count: enrolledCourses.length,   Icon: GraduationCap },
-    { id: 'done',     label: 'Done',        count: doneCourses.length,        Icon: CheckCircle2  },
+    { id: 'done',     label: 'Done',        count: doneCourses.length,       Icon: CheckCircle2  },
   ];
 
   const mineCourses =
     mineTab === 'progress' ? inProgressCourses :
     mineTab === 'enrolled' ? enrolledCourses   : doneCourses;
 
-  const SUB_TABS: { id: SubTab; label: string }[] = [
+  const pendingRequestCount = MOCK_REQUESTS.filter((r) => r.status === 'pending').length;
+
+  const SUB_TABS: { id: SubTab; label: string; badge?: number }[] = [
     { id: 'continue', label: 'Continue'    },
     { id: 'mine',     label: 'My Learning' },
     { id: 'browse',   label: 'Browse'      },
+    { id: 'requests', label: 'My Requests', badge: pendingRequestCount },
   ];
 
   return (
@@ -95,8 +139,12 @@ export function StudentBibleScreen({ onCourse, onContinue }: Props) {
         }
       />
 
-      {/* Top segment bar: Continue | My Learning | Browse */}
-      <View style={styles.segBar}>
+      {/* Top segment bar */}
+      <ScrollView
+        horizontal showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.segBar}
+        style={styles.segBarWrap}
+      >
         {SUB_TABS.map((t) => (
           <Pressable
             key={t.id}
@@ -106,9 +154,14 @@ export function StudentBibleScreen({ onCourse, onContinue }: Props) {
             <Text style={[styles.segLabel, tab === t.id && styles.segLabelActive]}>
               {t.label}
             </Text>
+            {(t.badge ?? 0) > 0 && (
+              <View style={styles.segBadge}>
+                <Text style={styles.segBadgeText}>{t.badge}</Text>
+              </View>
+            )}
           </Pressable>
         ))}
-      </View>
+      </ScrollView>
 
       {/* ── Continue tab ─────────────────────────────────────────────────── */}
       {tab === 'continue' && (
@@ -134,7 +187,12 @@ export function StudentBibleScreen({ onCourse, onContinue }: Props) {
           ) : (
             <View style={styles.courseList}>
               {inProgressCourses.map((c) => (
-                <CourseProgressCard key={c.id} course={c} onPress={() => onCourse(c)} />
+                <CourseProgressCard
+                  key={c.id}
+                  course={c}
+                  batch={MOCK_BATCH[c.id]}
+                  onPress={() => onEnrolledCourse(c)}
+                />
               ))}
             </View>
           )}
@@ -144,7 +202,6 @@ export function StudentBibleScreen({ onCourse, onContinue }: Props) {
       {/* ── My Learning tab ──────────────────────────────────────────────── */}
       {tab === 'mine' && (
         <>
-          {/* Week stats */}
           <View style={styles.weekCard}>
             <View style={styles.weekCardGlow} pointerEvents="none" />
             <View style={styles.weekRow}>
@@ -163,16 +220,11 @@ export function StudentBibleScreen({ onCourse, onContinue }: Props) {
                 const active = i === 3;
                 return (
                   <View key={i} style={styles.dayCol}>
-                    <View style={[
-                      styles.dayBox,
-                      {
-                        backgroundColor: done   ? colors.accent
-                                        : active ? 'rgba(188,233,85,0.20)'
-                                        : 'rgba(255,255,255,0.06)',
-                        borderColor: active ? colors.accent : 'transparent',
-                        borderWidth: active ? 1 : 0,
-                      },
-                    ]}>
+                    <View style={[styles.dayBox, {
+                      backgroundColor: done ? colors.accent : active ? 'rgba(188,233,85,0.20)' : 'rgba(255,255,255,0.06)',
+                      borderColor: active ? colors.accent : 'transparent',
+                      borderWidth: active ? 1 : 0,
+                    }]}>
                       {done && <Check size={11} color={colors.primary} strokeWidth={3} />}
                     </View>
                     <Text style={styles.dayLabel}>{d}</Text>
@@ -182,53 +234,47 @@ export function StudentBibleScreen({ onCourse, onContinue }: Props) {
             </View>
           </View>
 
-          {/* In Progress | Enrolled | Done sub-tab pills */}
-          <View style={styles.mineTabBar}>
+          {/* In Progress | Enrolled | Done pills */}
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.mineTabBar}>
             {MINE_TABS.map((t) => {
               const active = mineTab === t.id;
               return (
-                <Pressable
-                  key={t.id}
-                  onPress={() => setMineTab(t.id)}
-                  style={[styles.minePill, active && styles.minePillActive]}
-                >
-                  <t.Icon
-                    size={13}
-                    color={active ? colors.primary : colors.bodyGreen}
-                    strokeWidth={2}
-                  />
-                  <Text style={[styles.minePillLabel, active && styles.minePillLabelActive]}>
-                    {t.label}
-                  </Text>
+                <Pressable key={t.id} onPress={() => setMineTab(t.id)} style={[styles.minePill, active && styles.minePillActive]}>
+                  <t.Icon size={13} color={active ? colors.primary : colors.bodyGreen} strokeWidth={2} />
+                  <Text style={[styles.minePillLabel, active && styles.minePillLabelActive]}>{t.label}</Text>
                   {t.count > 0 && (
                     <View style={[styles.mineBadge, active && styles.mineBadgeActive]}>
-                      <Text style={[styles.mineBadgeText, active && styles.mineBadgeTextActive]}>
-                        {t.count}
-                      </Text>
+                      <Text style={[styles.mineBadgeText, active && styles.mineBadgeTextActive]}>{t.count}</Text>
                     </View>
                   )}
                 </Pressable>
               );
             })}
-          </View>
+          </ScrollView>
 
           <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
             {mineCourses.length === 0 ? (
               <EmptyState
                 icon={mineTab === 'done' ? 'Award' : 'BookOpen'}
                 title={
-                  mineTab === 'progress' ? 'Nothing in progress'  :
-                  mineTab === 'enrolled' ? 'No courses enrolled'  : 'No completed courses yet'
+                  mineTab === 'progress' ? 'Nothing in progress'     :
+                  mineTab === 'enrolled' ? 'No enrolled courses'      : 'No completed courses yet'
                 }
                 body={
-                  mineTab === 'progress' ? 'Open a course to start learning.'        :
+                  mineTab === 'progress' ? 'Open a course to start learning.'          :
                   mineTab === 'enrolled' ? 'Browse Bible School and request enrolment.' : 'Finish a course to see it here.'
                 }
               />
             ) : (
               <View style={styles.courseList}>
                 {mineCourses.map((c) => (
-                  <CourseProgressCard key={c.id} course={c} onPress={() => onCourse(c)} done={mineTab === 'done'} />
+                  <CourseProgressCard
+                    key={c.id}
+                    course={c}
+                    batch={MOCK_BATCH[c.id]}
+                    done={mineTab === 'done'}
+                    onPress={() => onEnrolledCourse(c)}
+                  />
                 ))}
               </View>
             )}
@@ -290,12 +336,29 @@ export function StudentBibleScreen({ onCourse, onContinue }: Props) {
           </ScrollView>
         </>
       )}
+
+      {/* ── My Requests tab ──────────────────────────────────────────────── */}
+      {tab === 'requests' && (
+        <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
+          {MOCK_REQUESTS.length === 0 ? (
+            <EmptyState icon="ClipboardList" title="No requests yet" body="Your student role and enrolment requests will appear here." />
+          ) : (
+            <View style={styles.courseList}>
+              {MOCK_REQUESTS.map((req) => (
+                <RequestCard key={req.id} req={req} />
+              ))}
+            </View>
+          )}
+        </ScrollView>
+      )}
     </ScreenContainer>
   );
 }
 
-// ── Shared course progress card ───────────────────────────────────────────────
-function CourseProgressCard({ course: c, onPress, done }: { course: Course; onPress: () => void; done?: boolean }) {
+// ── Course progress card ──────────────────────────────────────────────────────
+function CourseProgressCard({
+  course: c, batch, onPress, done,
+}: { course: Course; batch?: string; onPress: () => void; done?: boolean }) {
   const colors = useColors();
   const styles = useThemedStyles(createStyles);
   return (
@@ -307,6 +370,12 @@ function CourseProgressCard({ course: c, onPress, done }: { course: Course; onPr
       </View>
       <View style={styles.progressBody}>
         <Text style={styles.progressTitle} numberOfLines={2}>{c.title}</Text>
+        {batch ? (
+          <View style={styles.batchChip}>
+            <GraduationCap size={10} color={colors.primary} />
+            <Text style={styles.batchChipText}>{batch}</Text>
+          </View>
+        ) : null}
         <Text style={styles.progressSub}>{c.lessons} lessons · {c.time}</Text>
         {done ? (
           <View style={styles.doneChip}>
@@ -324,40 +393,118 @@ function CourseProgressCard({ course: c, onPress, done }: { course: Course; onPr
   );
 }
 
+// ── Request card ──────────────────────────────────────────────────────────────
+type RequestStatus = 'approved' | 'active' | 'pending' | 'rejected';
+
+function RequestCard({ req }: {
+  req: {
+    id: string; type: 'role' | 'enrolment';
+    title: string; sub: string;
+    status: RequestStatus;
+    submittedAt: string; decidedAt?: string;
+  };
+}) {
+  const colors = useColors();
+  const styles = useThemedStyles(createStyles);
+
+  const statusConfig: Record<RequestStatus, { tone: any; label: string }> = {
+    approved: { tone: 'success', label: 'Approved' },
+    active:   { tone: 'success', label: 'Active'   },
+    pending:  { tone: 'warning', label: 'Pending'  },
+    rejected: { tone: 'error',   label: 'Rejected' },
+  };
+  const { tone, label } = statusConfig[req.status];
+
+  const TypeIcon =
+    req.type === 'role' ? GraduationCap :
+    req.status === 'rejected' ? XCircle : BookOpen;
+
+  return (
+    <View style={styles.reqCard}>
+      <View style={styles.reqHead}>
+        <View style={[
+          styles.reqIco,
+          req.status === 'approved' || req.status === 'active' ? styles.reqIcoSuccess :
+          req.status === 'pending' ? styles.reqIcoPending : styles.reqIcoError,
+        ]}>
+          <TypeIcon size={18} color={colors.primary} />
+        </View>
+        <View style={styles.grow}>
+          <Text style={styles.reqTitle}>{req.title}</Text>
+          <Text style={styles.reqSub}>{req.sub}</Text>
+        </View>
+        <Badge tone={tone}>{label}</Badge>
+      </View>
+
+      <View style={styles.reqMeta}>
+        <View style={styles.reqMetaRow}>
+          <Clock size={11} color={colors.muted} />
+          <Text style={styles.reqMetaText}>Submitted {req.submittedAt}</Text>
+        </View>
+        {req.decidedAt && (
+          <View style={styles.reqMetaRow}>
+            <CheckCircle2 size={11} color={colors.muted} />
+            <Text style={styles.reqMetaText}>Decision {req.decidedAt}</Text>
+          </View>
+        )}
+      </View>
+
+      {req.status === 'pending' && (
+        <View style={styles.reqPendingNote}>
+          <AlertCircle size={14} color={colors.warning} />
+          <Text style={styles.reqPendingText}>Your request is being reviewed by an admin.</Text>
+        </View>
+      )}
+      {req.status === 'rejected' && (
+        <View style={styles.reqRejectedNote}>
+          <XCircle size={14} color={colors.error} />
+          <Text style={styles.reqRejectedText}>This request was not approved. Contact an admin for more info.</Text>
+        </View>
+      )}
+    </View>
+  );
+}
+
 const createStyles = (colors: Colors) => StyleSheet.create({
-  // Top segment bar
-  segBar:         { flexDirection: 'row', gap: 6, paddingHorizontal: 16, paddingVertical: 10, backgroundColor: colors.surface, borderBottomColor: colors.stroke, borderBottomWidth: StyleSheet.hairlineWidth },
-  seg:            { flex: 1, paddingVertical: 8, borderRadius: 10, backgroundColor: colors.lightGray, alignItems: 'center' },
-  segActive:      { backgroundColor: colors.brand },
-  segLabel:       { fontSize: 12, fontWeight: '700', color: colors.bodyGreen },
-  segLabelActive: { color: colors.white },
+  // Segment bar
+  segBarWrap:       { backgroundColor: colors.surface, borderBottomColor: colors.stroke, borderBottomWidth: StyleSheet.hairlineWidth },
+  segBar:           { flexDirection: 'row', gap: 6, paddingHorizontal: 14, paddingVertical: 10 },
+  seg:              { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 10, backgroundColor: colors.lightGray, alignItems: 'center', flexDirection: 'row', gap: 6 },
+  segActive:        { backgroundColor: colors.brand },
+  segLabel:         { fontSize: 12, fontWeight: '700', color: colors.bodyGreen },
+  segLabelActive:   { color: colors.white },
+  segBadge:         { paddingHorizontal: 5, paddingVertical: 1, borderRadius: 9999, backgroundColor: colors.error },
+  segBadgeText:     { fontSize: 9, fontWeight: '700', color: colors.white },
 
   // Shared
   body:         { padding: 16, gap: 14, paddingBottom: 100 },
   sectionLabel: { fontSize: 11, fontWeight: '600', color: colors.muted, textTransform: 'uppercase', letterSpacing: 0.8 },
   courseList:   { gap: 12 },
+  grow:         { flex: 1 },
 
   // Continue tab
-  resumeCard: { backgroundColor: colors.brand, borderRadius: 16, padding: 14, flexDirection: 'row', gap: 12, alignItems: 'center', overflow: 'hidden' },
-  resumeGlow: { position: 'absolute', top: -30, right: -30, width: 120, height: 120, borderRadius: 60, backgroundColor: 'rgba(188,233,85,0.12)' },
-  playWrap:   { width: 52, height: 52, borderRadius: 14, backgroundColor: 'rgba(188,233,85,0.14)', alignItems: 'center', justifyContent: 'center' },
+  resumeCard:    { backgroundColor: colors.brand, borderRadius: 16, padding: 14, flexDirection: 'row', gap: 12, alignItems: 'center', overflow: 'hidden' },
+  resumeGlow:    { position: 'absolute', top: -30, right: -30, width: 120, height: 120, borderRadius: 60, backgroundColor: 'rgba(188,233,85,0.12)' },
+  playWrap:      { width: 52, height: 52, borderRadius: 14, backgroundColor: 'rgba(188,233,85,0.14)', alignItems: 'center', justifyContent: 'center' },
   resumeEyebrow: { fontSize: 10, color: colors.accent, fontWeight: '700', letterSpacing: 0.6 },
   resumeTitle:   { fontSize: 14, fontWeight: '700', color: colors.white, marginTop: 2 },
   resumeNum:     { fontSize: 11, color: 'rgba(255,255,255,0.6)', marginTop: 2 },
   resumeBar:     { marginTop: 8 },
 
   // Progress card
-  progressCard: { backgroundColor: colors.surface, borderColor: colors.stroke, borderWidth: 1, borderRadius: 16, overflow: 'hidden', flexDirection: 'row', ...shadows.xs },
+  progressCard:   { backgroundColor: colors.surface, borderColor: colors.stroke, borderWidth: 1, borderRadius: 16, overflow: 'hidden', flexDirection: 'row', ...shadows.xs },
   progressCover:  { width: 88, alignItems: 'center', justifyContent: 'center' },
   progressBody:   { flex: 1, padding: 12, gap: 4 },
   progressTitle:  { fontSize: 14, fontWeight: '700', color: colors.primary, letterSpacing: -0.2 },
+  batchChip:      { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 9999, backgroundColor: 'rgba(188,233,85,0.20)', alignSelf: 'flex-start' },
+  batchChipText:  { fontSize: 10, fontWeight: '700', color: colors.primary },
   progressSub:    { fontSize: 11, color: colors.bodyGreen },
-  progressBarRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4 },
+  progressBarRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 2 },
   progressPct:    { fontSize: 11, fontWeight: '700', color: colors.primary, width: 32, textAlign: 'right' },
-  doneChip:       { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 },
+  doneChip:       { flexDirection: 'row', alignItems: 'center', gap: 4 },
   doneChipText:   { fontSize: 11, fontWeight: '700', color: colors.successDeep },
 
-  // My Learning week card
+  // Week card
   weekCard:     { marginHorizontal: 16, marginTop: 12, backgroundColor: colors.brand, borderRadius: 16, padding: 14, gap: 12, overflow: 'hidden' },
   weekCardGlow: { position: 'absolute', top: -40, right: -40, width: 160, height: 160, borderRadius: 80, backgroundColor: 'rgba(188,233,85,0.10)' },
   weekRow:      { flexDirection: 'row', alignItems: 'center', gap: 12 },
@@ -370,17 +517,9 @@ const createStyles = (colors: Colors) => StyleSheet.create({
   dayBox:       { width: 32, height: 32, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
   dayLabel:     { fontSize: 10, color: 'rgba(255,255,255,0.5)', fontWeight: '600' },
 
-  // My Learning inner tab pills
-  mineTabBar: {
-    flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingVertical: 12,
-  },
-  minePill: {
-    flexDirection: 'row', alignItems: 'center', gap: 6,
-    paddingHorizontal: 12, paddingVertical: 7,
-    borderRadius: 9999,
-    backgroundColor: colors.lightGray,
-    borderColor: colors.stroke, borderWidth: 1,
-  },
+  // My Learning inner pills
+  mineTabBar:          { flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingVertical: 12 },
+  minePill:            { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 9999, backgroundColor: colors.lightGray, borderColor: colors.stroke, borderWidth: 1 },
   minePillActive:      { backgroundColor: colors.accent, borderColor: colors.accent },
   minePillLabel:       { fontSize: 12, fontWeight: '700', color: colors.bodyGreen },
   minePillLabelActive: { color: colors.primary },
@@ -400,4 +539,21 @@ const createStyles = (colors: Colors) => StyleSheet.create({
   browseDesc:          { fontSize: 12, color: colors.bodyGreen, lineHeight: 17 },
   browseMeta:          { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
   browseMetaText:      { fontSize: 11, fontWeight: '500', color: colors.bodyGreen },
+
+  // Request cards
+  reqCard:          { backgroundColor: colors.surface, borderColor: colors.stroke, borderWidth: 1, borderRadius: 16, padding: 14, gap: 12 },
+  reqHead:          { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
+  reqIco:           { width: 42, height: 42, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  reqIcoSuccess:    { backgroundColor: 'rgba(188,233,85,0.25)' },
+  reqIcoPending:    { backgroundColor: colors.warningBg },
+  reqIcoError:      { backgroundColor: colors.errorBg },
+  reqTitle:         { fontSize: 14, fontWeight: '700', color: colors.primary },
+  reqSub:           { fontSize: 12, color: colors.bodyGreen, marginTop: 2 },
+  reqMeta:          { flexDirection: 'row', gap: 12, flexWrap: 'wrap' },
+  reqMetaRow:       { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  reqMetaText:      { fontSize: 11, color: colors.muted },
+  reqPendingNote:   { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 10, backgroundColor: colors.warningBg, borderRadius: 10 },
+  reqPendingText:   { flex: 1, fontSize: 12, color: colors.bodyGreen },
+  reqRejectedNote:  { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 10, backgroundColor: colors.errorBg, borderRadius: 10 },
+  reqRejectedText:  { flex: 1, fontSize: 12, color: colors.bodyGreen },
 });

@@ -27,9 +27,10 @@ interface Props {
   onPlay: () => void;
   onEnrol: () => void;
   onSubject?: (subject: any, semesterTitle: string) => void;
+  isEnrolled?: boolean;  // true = already enrolled (Enrolled/In Progress bucket)
 }
 
-export function CourseDetailScreen({ courseId, course, onBack, onPlay, onEnrol, onSubject }: Props) {
+export function CourseDetailScreen({ courseId, course, onBack, onPlay, onEnrol, onSubject, isEnrolled }: Props) {
   const colors = useColors();
   const styles = useThemedStyles(createStyles);
   const [tab, setTab] = useState('overview');
@@ -53,9 +54,9 @@ export function CourseDetailScreen({ courseId, course, onBack, onPlay, onEnrol, 
     return () => { cancelled = true; };
   }, [courseId]);
 
-  // Resolved display values — API data takes precedence over mock
-  const title     = apiCourse?.title       ?? course?.title       ?? '';
-  const enrolled  = (course?.progress ?? 0) > 0;
+  const title    = apiCourse?.title ?? course?.title ?? '';
+  const hasProgress = (course?.progress ?? 0) > 0;
+  const enrolled    = hasProgress || !!isEnrolled;
 
   const handleBookmark = () => {
     setBookmarked((b) => {
@@ -215,11 +216,15 @@ export function CourseDetailScreen({ courseId, course, onBack, onPlay, onEnrol, 
         <View style={{ flex: 1 }}>
           <Text style={styles.barLabelTop}>Course access</Text>
           <Text style={styles.barValue}>
-            {enrolled ? `Enrolled · ${course?.progress ?? 0}%` : 'Free with approval'}
+            {hasProgress ? `In progress · ${course?.progress ?? 0}%` :
+             enrolled    ? 'Enrolled · not started' :
+                           'Free with approval'}
           </Text>
         </View>
-        {enrolled ? (
+        {hasProgress ? (
           <Button size="lg" leftIcon={<Play size={16} color={colors.white} />} onPress={onPlay}>Resume</Button>
+        ) : enrolled ? (
+          <Button size="lg" leftIcon={<Play size={16} color={colors.white} />} onPress={onPlay}>Start</Button>
         ) : (
           <Button size="lg" leftIcon={<Plus size={16} color={colors.white} />} onPress={() => {
             toast.success(`Enrolment request submitted for "${title}".`);
