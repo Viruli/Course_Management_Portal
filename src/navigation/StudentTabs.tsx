@@ -23,10 +23,10 @@ type TabId = 'home' | 'browse' | 'mine' | 'profile';
 const Stack = createNativeStackNavigator();
 
 const tabs: { id: TabId; label: string; Icon: any }[] = [
-  { id: 'home',    label: 'Home',        Icon: Home },
-  { id: 'browse',  label: 'Browse',      Icon: Compass },
-  { id: 'mine',    label: 'My Learning', Icon: GraduationCap },
-  { id: 'profile', label: 'Profile',     Icon: UserIco },
+  { id: 'home',    label: 'Home',         Icon: Home },
+  { id: 'browse',  label: 'Browse',       Icon: Compass },
+  { id: 'mine',    label: 'My Learning',  Icon: GraduationCap },
+  { id: 'profile', label: 'Profile',      Icon: UserIco },
 ];
 
 function BottomNav({ active, onChange }: { active: TabId; onChange: (id: TabId) => void }) {

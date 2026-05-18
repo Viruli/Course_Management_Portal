@@ -20,18 +20,21 @@ interface Props {
   navigation: any;
 }
 
-type FilterId = 'all' | 'student' | 'admin' | 'super';
+type FilterId = 'all' | 'member' | 'student' | 'leader' | 'g12' | 'admin' | 'super';
 
 const filters: { id: FilterId; label: string }[] = [
-  { id: 'all',     label: 'All' },
-  { id: 'student', label: 'Students' },
-  { id: 'admin',   label: 'Admins' },
-  { id: 'super',   label: 'Super Admins' },
+  { id: 'all',     label: 'All'         },
+  { id: 'member',  label: 'Members'     },
+  { id: 'student', label: 'Students'    },
+  { id: 'leader',  label: 'Leaders'     },
+  { id: 'g12',     label: 'G12'         },
+  { id: 'admin',   label: 'Admins'      },
+  { id: 'super',   label: 'Super Admins'},
 ];
 
 // Map UI filter id → API role param
 const filterToRole = (f: FilterId): string | undefined => {
-  if (f === 'all') return undefined;
+  if (f === 'all')   return undefined;
   if (f === 'super') return 'super_admin';
   return f;
 };
@@ -121,8 +124,16 @@ export function UsersScreen({ navigation }: Props) {
 function UserRow({ user, onPress }: { user: ApiUser; onPress: () => void }) {
   const colors = useColors();
   const styles = useThemedStyles(createStyles);
-  const RoleIcon = user.role === 'super_admin' ? ShieldCheck : user.role === 'admin' ? Shield : GraduationCap;
-  const roleLabel = user.role === 'super_admin' ? 'Super Admin' : user.role === 'admin' ? 'Admin' : 'Student';
+  const RoleIcon =
+    user.role === 'super_admin' ? ShieldCheck :
+    user.role === 'admin'       ? Shield      : GraduationCap;
+
+  const roleLabel =
+    user.role === 'super_admin' ? 'Super Admin' :
+    user.role === 'admin'       ? 'Admin'       :
+    user.role === 'g12'         ? 'G12 Leader'  :
+    user.role === 'leader'      ? 'Leader'      :
+    user.role === 'member'      ? 'Member'      : 'Student';
   const name = `${user.firstName} ${user.lastName}`;
 
   return (

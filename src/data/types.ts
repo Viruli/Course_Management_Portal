@@ -110,7 +110,7 @@ export interface Lesson {
   materials: LessonMaterial[];
 }
 
-export type Role = 'public' | 'student' | 'admin' | 'super';
+export type Role = 'public' | 'member' | 'student' | 'leader' | 'g12' | 'admin' | 'super';
 
 // ─── User management (Super Admin only) ──────────────────────────────────
 

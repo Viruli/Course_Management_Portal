@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { ArrowRight, GraduationCap, TrendingUp, Video, Sparkle } from 'lucide-react-native';
+import { ArrowRight, Users, BookOpen, Heart, Sparkle } from 'lucide-react-native';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { Button } from '../../components/Button';
 import { Eyebrow } from '../../components/Eyebrow';
@@ -12,12 +12,24 @@ interface Props {
 }
 
 const slides = [
-  { Icon: GraduationCap, tag: 'Structured learning', title: 'Courses built around your goals',
-    body: 'Step-by-step semesters with bite-sized video lessons designed for working professionals.' },
-  { Icon: Video, tag: 'Watch and learn', title: 'Expert-led video lessons',
-    body: 'Pause, rewind, and revisit any lesson. Download worksheets and quizzes to practice offline.' },
-  { Icon: TrendingUp, tag: 'Track your progress', title: 'Stay on course every day',
-    body: 'Build streaks, watch your completion grow, and pick up where you left off — anywhere.' },
+  {
+    Icon: Heart,
+    tag: 'Community',
+    title: 'Your church community, connected',
+    body: 'Join cell groups, stay connected with your G12 leader, and grow together with your community.',
+  },
+  {
+    Icon: BookOpen,
+    tag: 'Bible School',
+    title: 'Structured Bible learning',
+    body: 'Step-by-step semesters with video lessons and study materials — learn at your own pace.',
+  },
+  {
+    Icon: Users,
+    tag: 'Cell Groups',
+    title: 'Stay close to your cell',
+    body: 'See your cell members, track meetings, and never miss an update from your leader.',
+  },
 ];
 
 export function OnboardingScreen({ onDone }: Props) {
@@ -50,20 +62,12 @@ export function OnboardingScreen({ onDone }: Props) {
           {slides.map((_, i) => (
             <View
               key={i}
-              style={[
-                styles.dot,
-                {
-                  width: i === step ? 22 : 6,
-                  backgroundColor: i === step ? colors.accent : 'rgba(255,255,255,0.2)',
-                },
-              ]}
+              style={[styles.dot, { width: i === step ? 22 : 6, backgroundColor: i === step ? colors.accent : 'rgba(255,255,255,0.2)' }]}
             />
           ))}
         </View>
         <Button
-          full
-          size="lg"
-          variant="lime"
+          full size="lg" variant="lime"
           onPress={() => (last ? onDone() : setStep(step + 1))}
           rightIcon={last ? undefined : <ArrowRight size={18} color={colors.primary} />}
         >
@@ -76,23 +80,17 @@ export function OnboardingScreen({ onDone }: Props) {
 
 const createStyles = (colors: Colors) => StyleSheet.create({
   content: { padding: 24, justifyContent: 'space-between' },
-  header: { flexDirection: 'row', justifyContent: 'flex-end' },
-  skip: { color: 'rgba(255,255,255,0.65)', fontSize: 13, fontWeight: '600', padding: 8 },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 },
+  header:  { flexDirection: 'row', justifyContent: 'flex-end' },
+  skip:    { color: 'rgba(255,255,255,0.65)', fontSize: 13, fontWeight: '600', padding: 8 },
+  center:  { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 },
   hero: {
     width: 188, height: 188, borderRadius: 32,
     backgroundColor: 'rgba(188,233,85,0.10)',
     borderColor: 'rgba(188,233,85,0.20)', borderWidth: 1,
     alignItems: 'center', justifyContent: 'center', marginBottom: 18,
   },
-  title: {
-    color: colors.white, fontSize: 24, fontWeight: '700',
-    textAlign: 'center', letterSpacing: -0.5, lineHeight: 30, marginTop: 10,
-  },
-  body: {
-    color: 'rgba(255,255,255,0.65)', fontSize: 14,
-    textAlign: 'center', lineHeight: 20, maxWidth: 300,
-  },
-  dots: { flexDirection: 'row', justifyContent: 'center', gap: 6, marginBottom: 18 },
-  dot: { height: 6, borderRadius: 6 },
+  title: { color: colors.white, fontSize: 24, fontWeight: '700', textAlign: 'center', letterSpacing: -0.5, lineHeight: 30, marginTop: 10 },
+  body:  { color: 'rgba(255,255,255,0.65)', fontSize: 14, textAlign: 'center', lineHeight: 20, maxWidth: 300 },
+  dots:  { flexDirection: 'row', justifyContent: 'center', gap: 6, marginBottom: 18 },
+  dot:   { height: 6, borderRadius: 6 },
 });
