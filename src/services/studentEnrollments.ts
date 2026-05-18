@@ -7,12 +7,10 @@ export interface ApiCourseBatch {
   id:          string;
   courseId:    string;
   name:        string;
-  intakeStart: string;   // ISO date — enrollment window opens
-  intakeEnd:   string;   // ISO date — enrollment window closes
+  intakeStart: string;   // ISO date — enrolment window opens
+  intakeEnd:   string;   // ISO date — enrolment window closes
   startDate?:  string;   // ISO date — course begins for this cohort
   endDate?:    string;   // ISO date — course ends for this cohort
-  capacity?:   number | null;
-  enrolled?:   number;   // approved enrolments so far
   state:       BatchState;
   createdAt:   string;
   updatedAt:   string;
