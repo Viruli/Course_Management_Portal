@@ -19,7 +19,7 @@ import type { Colors } from '../../theme/colors';
 import { useColors, useThemedStyles } from '../../theme/useThemedStyles';
 
 interface Props {
-  onTabChange: (tab: 'home' | 'browse' | 'mine' | 'profile') => void;
+  onTabChange: (tab: 'home' | 'cells' | 'bible' | 'profile') => void;
   onBell: () => void;
   onEditProfile: () => void;
 }
@@ -40,7 +40,7 @@ export function ProfileScreen({ onTabChange, onBell, onEditProfile }: Props) {
   const [signingOut, setSigningOut] = useState(false);
 
   const items = [
-    { Icon: GraduationCap, label: 'My Learning',         sub: `${profile.enrolled ?? 0} courses · ${profile.hours ?? 0}h watched`, onPress: () => onTabChange('mine') },
+    { Icon: GraduationCap, label: 'My Learning',         sub: `${profile.enrolled ?? 0} courses · ${profile.hours ?? 0}h watched`, onPress: () => onTabChange('bible') },
     { Icon: Award,         label: 'Certificates',        sub: 'View completion certificates',                                       onPress: () => toast.info('Certificates coming soon.') },
     { Icon: Bell,          label: 'Notifications',       sub: unread > 0 ? `${unread} unread` : 'You\'re caught up',                onPress: onBell },
     { Icon: Shield,        label: 'Privacy & security',  sub: 'Password, sessions, data',                                            onPress: onEditProfile },
