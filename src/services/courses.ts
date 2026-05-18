@@ -57,6 +57,8 @@ export interface ApiSemesterInTree {
   subjectCount: number;
   order:        number;
   subjects:     ApiSubjectInTree[];
+  openDate?:    string | null;   // V2 — ISO date when semester becomes accessible
+  endDate?:     string | null;   // V2 — ISO date after which semester is disabled
   createdAt:    string;
   updatedAt:    string;
 }

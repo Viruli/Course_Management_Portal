@@ -4,7 +4,7 @@ import {
   ArrowLeft, Bookmark, Share2, Star,
   Video, Clock, FileText, Award, Check, CheckCircle, PlayCircle,
   Plus, Play, ChevronDown, ChevronUp, ChevronRight, GraduationCap, BookOpen, Paperclip, TvMinimalPlay,
-  CalendarDays,
+  CalendarDays, Lock,
 } from 'lucide-react-native';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { AppBar } from '../../components/AppBar';
@@ -248,6 +248,23 @@ export function CourseDetailScreen({ courseId, course, batch, onBack, onPlay, on
   );
 }
 
+// ── Semester date-gate helpers ────────────────────────────────────────────────
+type SemesterStatus = 'active' | 'upcoming' | 'disabled';
+
+function getSemesterStatus(sem: any): SemesterStatus {
+  const now      = new Date();
+  const openDate = sem.openDate ? new Date(sem.openDate) : null;
+  const endDate  = sem.endDate  ? new Date(sem.endDate)  : null;
+  if (endDate) { endDate.setHours(23, 59, 59, 999); }
+  if (openDate && now < openDate) return 'upcoming';
+  if (endDate  && now > endDate)  return 'disabled';
+  return 'active';
+}
+
+function fmtSemDate(iso: string): string {
+  return new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
 function CurriculumTree({
   semesters, lessonsMap, onPlayActive, onSubject,
 }: {
@@ -258,39 +275,66 @@ function CurriculumTree({
 }) {
   const colors = useColors();
   const styles = useThemedStyles(createStyles);
+
+  // Open the first active semester by default (skip locked ones)
   const [open, setOpen] = useState<Record<string, boolean>>(() => {
     const init: Record<string, boolean> = {};
-    if (semesters[0]) init[semesters[0].id] = true;
+    const firstActive = semesters.find((s) => getSemesterStatus(s) === 'active');
+    if (firstActive) init[firstActive.id] = true;
+    else if (semesters[0]) init[semesters[0].id] = true;
     return init;
   });
 
   return (
     <View style={{ gap: 10 }}>
       {semesters.map((sem, i) => {
-        const isOpen       = !!open[sem.id];
+        const semStatus    = getSemesterStatus(sem);
+        const isLocked     = semStatus !== 'active';
+        const isOpen       = !isLocked && !!open[sem.id];
         const subjects     = (sem as any).subjects ?? [];
         const subjectCount = subjects.length;
         const lessonCount  = subjects.reduce((n: number, s: any) => {
           const fetched = lessonsMap[s.id];
           return n + (fetched !== undefined ? fetched.length : (s.lessons?.length ?? 0));
         }, 0);
+        const semTitle     = (sem as any).title ?? (sem as any).name ?? '';
 
         return (
-          <View key={sem.id} style={styles.curSemester}>
+          <View
+            key={sem.id}
+            style={[styles.curSemester, isLocked && styles.curSemesterLocked]}
+          >
             <Pressable
-              onPress={() => setOpen((p) => ({ ...p, [sem.id]: !isOpen }))}
+              onPress={() => !isLocked && setOpen((p) => ({ ...p, [sem.id]: !isOpen }))}
               style={styles.curSemHead}
+              disabled={isLocked}
             >
-              <View style={styles.curSemIco}>
-                <GraduationCap size={16} color={colors.accent} />
+              <View style={[styles.curSemIco, isLocked && styles.curSemIcoLocked]}>
+                {isLocked
+                  ? <Lock size={14} color={isLocked ? colors.muted : colors.accent} />
+                  : <GraduationCap size={16} color={colors.accent} />}
               </View>
               <View style={{ flex: 1 }}>
-                <Text style={styles.curSemName}>{(sem as any).title ?? (sem as any).name}</Text>
-                <Text style={styles.curSemMeta}>
-                  {subjectCount} subject{subjectCount === 1 ? '' : 's'} · {lessonCount} lesson{lessonCount === 1 ? '' : 's'}
+                <Text style={[styles.curSemName, isLocked && styles.curSemNameLocked]}>
+                  {semTitle}
                 </Text>
+                {semStatus === 'upcoming' && (sem as any).openDate ? (
+                  <Text style={styles.curSemDateNote}>
+                    Opens {fmtSemDate((sem as any).openDate)}
+                  </Text>
+                ) : semStatus === 'disabled' && (sem as any).endDate ? (
+                  <Text style={styles.curSemDateNote}>
+                    Closed after {fmtSemDate((sem as any).endDate)}
+                  </Text>
+                ) : (
+                  <Text style={[styles.curSemMeta, isLocked && styles.curSemMetaLocked]}>
+                    {subjectCount} subject{subjectCount === 1 ? '' : 's'} · {lessonCount} lesson{lessonCount === 1 ? '' : 's'}
+                  </Text>
+                )}
               </View>
-              {isOpen ? <ChevronUp size={18} color={colors.white} /> : <ChevronDown size={18} color={colors.white} />}
+              {isLocked ? null : isOpen
+                ? <ChevronUp   size={18} color={colors.white} />
+                : <ChevronDown size={18} color={colors.white} />}
             </Pressable>
 
             {isOpen && (
@@ -301,7 +345,7 @@ function CurriculumTree({
                     <View key={sub.id} style={styles.curSubject}>
                       <Pressable
                         style={styles.curSubjectHead}
-                        onPress={onSubject ? () => onSubject(sub, (sem as any).title ?? '') : undefined}
+                        onPress={onSubject ? () => onSubject(sub, semTitle) : undefined}
                       >
                         <View style={styles.curSubjectIco}>
                           <BookOpen size={13} color={colors.primary} />
@@ -393,11 +437,16 @@ const createStyles = (colors: Colors) => StyleSheet.create({
   cardTitle:      { fontSize: 14, fontWeight: '700', color: colors.primary },
   learnRow:       { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
   learnText:      { flex: 1, fontSize: 13, color: colors.bodyGreen, lineHeight: 18 },
-  curSemester:    { backgroundColor: colors.brand, borderRadius: 14, overflow: 'hidden' },
-  curSemHead:     { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12 },
-  curSemIco:      { width: 32, height: 32, borderRadius: 9, backgroundColor: 'rgba(188,233,85,0.16)', alignItems: 'center', justifyContent: 'center' },
-  curSemName:     { color: colors.white, fontSize: 14, fontWeight: '700', letterSpacing: -0.2 },
-  curSemMeta:     { color: 'rgba(255,255,255,0.55)', fontSize: 11, marginTop: 2 },
+  curSemester:        { backgroundColor: colors.brand, borderRadius: 14, overflow: 'hidden' },
+  curSemesterLocked:  { backgroundColor: colors.lightGray },
+  curSemHead:         { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12 },
+  curSemIco:          { width: 32, height: 32, borderRadius: 9, backgroundColor: 'rgba(188,233,85,0.16)', alignItems: 'center', justifyContent: 'center' },
+  curSemIcoLocked:    { backgroundColor: colors.stroke },
+  curSemName:         { color: colors.white, fontSize: 14, fontWeight: '700', letterSpacing: -0.2 },
+  curSemNameLocked:   { color: colors.muted },
+  curSemMeta:         { color: 'rgba(255,255,255,0.55)', fontSize: 11, marginTop: 2 },
+  curSemMetaLocked:   { color: colors.muted },
+  curSemDateNote:     { fontSize: 11, color: colors.muted, marginTop: 2, fontStyle: 'italic' },
   curSemBody:     { paddingHorizontal: 8, paddingBottom: 8, gap: 8 },
   curSubject:     { backgroundColor: colors.surface, borderRadius: 12, padding: 8, gap: 6 },
   curSubjectHead: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 4, paddingTop: 4 },

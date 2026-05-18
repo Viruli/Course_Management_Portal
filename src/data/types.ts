@@ -159,9 +159,11 @@ export interface BuilderSubject {
 }
 
 export interface BuilderSemester {
-  id: string;
-  title: string;       // matches API v1.2.0 Semester.title
-  subjects: BuilderSubject[];
+  id:        string;
+  title:     string;
+  openDate?: string | null;   // V2 — ISO date when semester opens
+  endDate?:  string | null;   // V2 — ISO date when semester closes
+  subjects:  BuilderSubject[];
 }
 
 export interface BuilderCourse {
