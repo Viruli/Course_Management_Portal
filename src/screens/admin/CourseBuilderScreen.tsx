@@ -5,7 +5,7 @@ import {
 } from 'react-native';
 import {
   ArrowLeft, ChevronDown, ChevronUp, Plus, Trash2, BookOpen,
-  Layers, FilePlus, GraduationCap, Hash,
+  Layers, FilePlus, GraduationCap, Hash, Pencil,
 } from 'lucide-react-native';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { AppBar } from '../../components/AppBar';
@@ -20,7 +20,7 @@ import {
 import {
   createSubject, updateSubject, deleteSubject,
   listLessons,
-  youtubeIdFromInput, lessonVideoId,
+  youtubeIdFromInput, lessonVideoId, toYoutubeApiUrl,
 } from '../../services/subjects';
 import type { BuilderAttachment } from '../../data/types';
 import { listSemesters } from '../../services/semesters';
@@ -45,7 +45,7 @@ export function CourseBuilderScreen({ route, navigation }: Props) {
   const loadFullCourse = useCourseBuilderStore((s) => s.loadFullCourse);
   const { setTitle, setDescription, setCoverImageUrl,
           addSemester, renameSemester, removeSemester,
-          addSubject, renameSubject, removeSubject, removeLesson } = useCourseBuilderStore();
+          addSubject, renameSubject, updateSubjectMeta, removeSubject, removeLesson } = useCourseBuilderStore();
 
   const [expanded,   setExpanded]   = useState<Record<string, boolean>>({});
   const [actionId,   setActionId]   = useState<string | null>(null);  // in-flight ID
@@ -109,8 +109,10 @@ export function CourseBuilderScreen({ route, navigation }: Props) {
           console.log(`[CourseBuilder DEBUG] subject ${apiSub.id} attachments in tree →`, subAttachments);
 
           return {
-            id:    apiSub.id,
-            title: apiSub.title ?? apiSub.name ?? '',
+            id:             apiSub.id,
+            title:          apiSub.title ?? apiSub.name ?? '',
+            description:    apiSub.description ?? '',
+            youtubeVideoId: lessonVideoId({ youtubeVideoId: apiSub.youtubeVideoId ?? null, url: apiSub.url ?? '' }),
             lessons: lessons.map((l: any) => {
               const attIds: string[] = Array.isArray(l.attachmentIds) ? l.attachmentIds : [];
               const resolvedAttachments: BuilderAttachment[] = attIds
@@ -172,6 +174,14 @@ export function CourseBuilderScreen({ route, navigation }: Props) {
   const [subUrl,    setSubUrl]    = useState('');
   const [subError,  setSubError]  = useState('');
   const [subSaving, setSubSaving] = useState(false);
+
+  // ── Edit subject modal state ──────────────────────────────────────────────
+  const [editSubModal,  setEditSubModal]  = useState<{ semesterId: string; subjectId: string } | null>(null);
+  const [editSubTitle,  setEditSubTitle]  = useState('');
+  const [editSubDesc,   setEditSubDesc]   = useState('');
+  const [editSubUrl,    setEditSubUrl]    = useState('');
+  const [editSubError,  setEditSubError]  = useState('');
+  const [editSubSaving, setEditSubSaving] = useState(false);
 
   // Keep newly-added semesters expanded by default.
   useEffect(() => {
@@ -239,16 +249,20 @@ export function CourseBuilderScreen({ route, navigation }: Props) {
         description: subDesc.trim(),
       };
       if (subUrl.trim()) {
-        const id = youtubeIdFromInput(subUrl.trim());
-        if (!id) {
+        const videoUrl = toYoutubeApiUrl(subUrl.trim());
+        if (!videoUrl) {
           setSubError("That doesn't look like a valid YouTube URL or ID.");
           setSubSaving(false);
           return;
         }
-        payload.youtubeVideoId = id;
+        payload.youtubeVideoId = videoUrl;
       }
       const r = await createSubject(subModal.semesterId, payload);
-      addSubject(subModal.semesterId, r.data.id, r.data.title);
+      addSubject(
+        subModal.semesterId, r.data.id, r.data.title,
+        subDesc.trim() || undefined,
+        youtubeIdFromInput(subUrl.trim()) ?? undefined,
+      );
       setSubModal(null);
     } catch (err) {
       if (err instanceof ApiError) setSubError(`[${err.code}] ${err.message}`);
@@ -264,6 +278,48 @@ export function CourseBuilderScreen({ route, navigation }: Props) {
   const onRenameSubject = (semId: string, subId: string, title: string) => {
     renameSubject(semId, subId, title);
     updateSubject(subId, { title }).catch(() => {});
+  };
+
+  const onOpenEditSubjectModal = (semesterId: string, sub: { id: string; title: string; description?: string; youtubeVideoId?: string | null }) => {
+    setEditSubModal({ semesterId, subjectId: sub.id });
+    setEditSubTitle(sub.title);
+    setEditSubDesc(sub.description ?? '');
+    setEditSubUrl(sub.youtubeVideoId ? `https://youtu.be/${sub.youtubeVideoId}` : '');
+    setEditSubError('');
+  };
+
+  const onSubmitEditSubject = async () => {
+    if (!editSubModal) return;
+    if (!editSubTitle.trim()) { setEditSubError('Title is required.'); return; }
+    setEditSubSaving(true); setEditSubError('');
+    try {
+      const patch: Parameters<typeof updateSubject>[1] = {
+        title:       editSubTitle.trim(),
+        description: editSubDesc.trim(),
+      };
+      if (editSubUrl.trim()) {
+        const videoUrl = toYoutubeApiUrl(editSubUrl.trim());
+        if (!videoUrl) {
+          setEditSubError("That doesn't look like a valid YouTube URL or ID.");
+          setEditSubSaving(false);
+          return;
+        }
+        patch.youtubeVideoId = videoUrl;
+      } else {
+        patch.youtubeVideoId = null;
+      }
+      await updateSubject(editSubModal.subjectId, patch);
+      updateSubjectMeta(editSubModal.semesterId, editSubModal.subjectId, {
+        title:          editSubTitle.trim(),
+        description:    editSubDesc.trim(),
+        youtubeVideoId: youtubeIdFromInput(editSubUrl.trim()),
+      });
+      toast.success('Subject updated.');
+      setEditSubModal(null);
+    } catch (err) {
+      if (err instanceof ApiError) setEditSubError(`[${err.code}] ${err.message}`);
+      else setEditSubError('Failed to update subject. Try again.');
+    } finally { setEditSubSaving(false); }
   };
 
   const onRemoveSubject = async (semesterId: string, subjectId: string) => {
@@ -428,6 +484,12 @@ export function CourseBuilderScreen({ route, navigation }: Props) {
                                 />
                                 <Pressable
                                   hitSlop={8}
+                                  onPress={() => onOpenEditSubjectModal(sem.id, sub)}
+                                >
+                                  <Pencil size={14} color={colors.muted} />
+                                </Pressable>
+                                <Pressable
+                                  hitSlop={8}
                                   onPress={() => onRemoveSubject(sem.id, sub.id)}
                                 >
                                   <Trash2 size={14} color={colors.muted} />
@@ -534,6 +596,47 @@ export function CourseBuilderScreen({ route, navigation }: Props) {
             {semError ? <Text style={subStyles.error}>{semError}</Text> : null}
             <Button full disabled={semSaving} onPress={onSubmitSemester}>
               {semSaving ? 'Adding…' : 'Add semester'}
+            </Button>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      {/* Edit subject modal */}
+      <Modal transparent animationType="slide" visible={editSubModal !== null} onRequestClose={() => setEditSubModal(null)}>
+        <Pressable style={subStyles.backdrop} onPress={() => setEditSubModal(null)}>
+          <Pressable style={subStyles.sheet} onPress={() => {}}>
+            <Text style={subStyles.title}>Edit subject</Text>
+            <TextInput
+              style={subStyles.input}
+              value={editSubTitle}
+              onChangeText={(t) => { setEditSubTitle(t); setEditSubError(''); }}
+              placeholder="Subject title *"
+              placeholderTextColor="#999"
+              autoFocus
+              maxLength={200}
+            />
+            <TextInput
+              style={[subStyles.input, subStyles.multi]}
+              value={editSubDesc}
+              onChangeText={(t) => { setEditSubDesc(t); setEditSubError(''); }}
+              placeholder="Description (optional)"
+              placeholderTextColor="#999"
+              multiline
+              maxLength={2000}
+            />
+            <TextInput
+              style={subStyles.input}
+              value={editSubUrl}
+              onChangeText={(t) => { setEditSubUrl(t); setEditSubError(''); }}
+              placeholder="YouTube URL or video ID (optional)"
+              placeholderTextColor="#999"
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="url"
+            />
+            {editSubError ? <Text style={subStyles.error}>{editSubError}</Text> : null}
+            <Button full disabled={editSubSaving} onPress={onSubmitEditSubject}>
+              {editSubSaving ? 'Saving…' : 'Save changes'}
             </Button>
           </Pressable>
         </Pressable>

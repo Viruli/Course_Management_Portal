@@ -153,6 +153,8 @@ export interface BuilderLesson {
 export interface BuilderSubject {
   id: string;
   title: string;
+  description?: string;
+  youtubeVideoId?: string | null;
   lessons: BuilderLesson[];
 }
 

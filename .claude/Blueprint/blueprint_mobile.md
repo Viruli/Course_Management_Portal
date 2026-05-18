@@ -2020,55 +2020,79 @@ function routeToPayload(navigation: any, payload: NotifPayload) {
 
 ## 18. YouTube Player Integration
 
+### Target architecture (not yet implemented)
+
+The intended player is `react-native-youtube-iframe` with a 90% watch-threshold auto-complete trigger (FR-STU-013). This requires a custom dev client and is deferred until Expo Go compatibility is no longer required.
+
 ```typescript
-// src/components/player/YouTubePlayer.tsx
-import React, { useCallback, useRef } from 'react';
-import { View, Text } from 'react-native';
+// src/components/player/YouTubePlayer.tsx  (target)
 import YoutubePlayer, { YoutubeIframeRef } from 'react-native-youtube-iframe';
-import { useBreakpoint } from '../../hooks/useBreakpoint';
 
 interface Props {
   videoId:         string;
-  onNinetyPercent: () => void;   // Triggers FR-STU-013 auto-complete
+  onNinetyPercent: () => void;
+}
+// ... full implementation with poll-on-playing at 3 s interval
+```
+
+### Current implementation (Expo Go compatible)
+
+While Expo Go is the target runtime, YouTube videos are displayed as **tappable thumbnail cards** that open YouTube in the device browser via `Linking.openURL`. No embedded player is used.
+
+```typescript
+// Current display pattern (LessonDetailScreen, SubjectDetailScreen, LessonEditorScreen)
+const ytId = lessonVideoId(lesson);   // extracts bare 11-char ID
+
+<Pressable onPress={() => Linking.openURL(`https://www.youtube.com/watch?v=${ytId}`)}>
+  <Image source={{ uri: `https://img.youtube.com/vi/${ytId}/hqdefault.jpg` }} />
+  {/* play overlay + "Watch on YouTube" badge */}
+</Pressable>
+```
+
+### ⚠️ Deployed API behaviour vs v1.2.0 spec
+
+The v1.2.0 spec states that `youtubeVideoId` stores a **raw 11-char video ID**. The deployed backend validates this field as a **full YouTube URL** and rejects bare IDs with `VALIDATION_ERROR`.
+
+| What the spec says | What the backend actually does |
+|---|---|
+| `youtubeVideoId: "dQw4w9WgXcQ"` — raw ID, no URL validation | Validates as a full URL, e.g. `https://youtu.be/dQw4w9WgXcQ` |
+| Applies to `POST /subjects/:id/lessons` and `PATCH /lessons/:id` | Same validation on both |
+
+**Both subjects and lessons** have a `youtubeVideoId` field in the deployed backend (subjects only have `id, title, order` in the spec but the deployed backend returns `description`, `youtubeVideoId`, and `attachments` too).
+
+### Helper functions (`src/services/subjects.ts`)
+
+```typescript
+// Convert any user input (URL or bare ID) to the full URL the API requires.
+// Always use this before sending youtubeVideoId to the API.
+export function toYoutubeApiUrl(input: string): string | null {
+  const id = youtubeIdFromInput(input.trim());
+  if (!id) return null;
+  const t = input.trim();
+  return t.startsWith('http') ? t : `https://youtu.be/${id}`;
 }
 
-export function YouTubePlayer({ videoId, onNinetyPercent }: Props) {
-  const playerRef      = useRef<YoutubeIframeRef>(null);
-  const triggered90    = useRef(false);
-  const { width }      = useBreakpoint();
-
-  // Poll playback to detect 90% threshold
-  const onChangeState   = useCallback((state: string) => {
-    if (state === 'playing') {
-      const interval = setInterval(async () => {
-        const current  = await playerRef.current?.getCurrentTime() ?? 0;
-        const duration = await playerRef.current?.getDuration()    ?? 0;
-        if (!triggered90.current && duration > 0 && current / duration >= 0.9) {
-          triggered90.current = true;
-          clearInterval(interval);
-          onNinetyPercent();
-        }
-      }, 3000); // Poll every 3 seconds
-      return () => clearInterval(interval);
-    }
-  }, [onNinetyPercent]);
-
-  return (
-    <View className="rounded-xl overflow-hidden bg-black">
-      <YoutubePlayer
-        ref={playerRef}
-        height={width * (9 / 16)}    // 16:9 aspect ratio, full width
-        videoId={videoId}
-        onChangeState={onChangeState}
-        webViewProps={{
-          allowsFullscreenVideo:      true,
-          allowsInlineMediaPlayback:  true,
-          mediaPlaybackRequiresUserAction: false,
-        }}
-      />
-    </View>
-  );
+// Extract the bare 11-char ID from whatever the backend stored.
+// The backend may return a full URL — call this everywhere for display/thumbnails.
+export function lessonVideoId(
+  lesson: Pick<ApiLesson, 'youtubeVideoId' | 'url'>
+): string | null {
+  const raw = lesson.youtubeVideoId || lesson.url || '';
+  return raw ? (youtubeIdFromInput(raw) ?? null) : null;
 }
+```
+
+**Rule:** always send `toYoutubeApiUrl(input)` to the API and always display using `lessonVideoId(lesson)`.
+
+### LessonEditorScreen debounce flush
+
+In edit mode, the URL input is debounced (600 ms). The debounce timer is cancelled on component unmount. Both the **back arrow** and the **Done button** call `flush()` before navigating away to ensure the pending PATCH is sent synchronously before the screen unmounts.
+
+```typescript
+const { patch, flush } = useDebouncedPatch(lessonId);
+
+// Both navigation paths:
+onPress={() => { flush(); navigation.goBack(); }}
 ```
 
 ---

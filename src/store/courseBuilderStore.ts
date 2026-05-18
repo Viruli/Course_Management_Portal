@@ -46,8 +46,9 @@ interface State {
   removeSemester: (semesterId: string) => void;
 
   // Subject
-  addSubject: (semesterId: string, id: string, title: string) => void;
+  addSubject: (semesterId: string, id: string, title: string, description?: string, youtubeVideoId?: string | null) => void;
   renameSubject: (semesterId: string, subjectId: string, title: string) => void;
+  updateSubjectMeta: (semesterId: string, subjectId: string, meta: { title?: string; description?: string; youtubeVideoId?: string | null }) => void;
   removeSubject: (semesterId: string, subjectId: string) => void;
 
   // Lesson — id is the server-assigned lesson ID
@@ -115,8 +116,8 @@ export const useCourseBuilderStore = create<State>((set, get) => ({
       },
     })),
 
-  addSubject: (semesterId, id, title) => {
-    const sub: BuilderSubject = { id, title, lessons: [] };
+  addSubject: (semesterId, id, title, description, youtubeVideoId) => {
+    const sub: BuilderSubject = { id, title, description, youtubeVideoId, lessons: [] };
     set((s) => ({
       course: {
         ...s.course,
@@ -135,6 +136,20 @@ export const useCourseBuilderStore = create<State>((set, get) => ({
             ...sem,
             subjects: sem.subjects.map((sub) =>
               sub.id === subjectId ? { ...sub, title } : sub,
+            ),
+          },
+        ),
+      },
+    })),
+  updateSubjectMeta: (semesterId, subjectId, meta) =>
+    set((s) => ({
+      course: {
+        ...s.course,
+        semesters: s.course.semesters.map((sem) =>
+          sem.id !== semesterId ? sem : {
+            ...sem,
+            subjects: sem.subjects.map((sub) =>
+              sub.id === subjectId ? { ...sub, ...meta } : sub,
             ),
           },
         ),
