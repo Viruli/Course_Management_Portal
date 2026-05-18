@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import {
-  ArrowLeft, Bookmark, Share2, Star, MessageCircle,
+  ArrowLeft, Bookmark, Share2, Star,
   Video, Clock, FileText, Award, Check, CheckCircle, PlayCircle,
-  Plus, Play, ChevronDown, ChevronUp, GraduationCap, BookOpen, Paperclip, TvMinimalPlay,
+  Plus, Play, ChevronDown, ChevronUp, ChevronRight, GraduationCap, BookOpen, Paperclip, TvMinimalPlay,
 } from 'lucide-react-native';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { AppBar } from '../../components/AppBar';
@@ -23,30 +23,32 @@ import { useColors, useThemedStyles } from '../../theme/useThemedStyles';
 import type { Course, BuilderSemester, BuilderLesson } from '../../data/types';
 
 interface Props {
-  courseId?: string;   // when provided, fetch real data
-  course?: Course;     // legacy mock path — kept for backward compat
+  courseId?: string;
+  course?: Course;
   onBack: () => void;
   onPlay: () => void;
   onEnrol: () => void;
+  onSubject?: (subject: any, semesterTitle: string) => void;
+  isEnrolled?: boolean;  // true = opened from an enrolled/in-progress bucket
 }
 
-export function CourseDetailScreen({ courseId, course, onBack, onPlay, onEnrol }: Props) {
+export function CourseDetailScreen({ courseId, course, onBack, onPlay, onEnrol, onSubject, isEnrolled }: Props) {
   const colors = useColors();
   const styles = useThemedStyles(createStyles);
-  const [tab, setTab] = useState('overview');
+  const [tab,        setTab]        = useState('overview');
   const [bookmarked, setBookmarked] = useState(false);
   const [apiCourse,  setApiCourse]  = useState<ApiCourseDetail | null>(null);
   const [enrolment,  setEnrolment]  = useState<ApiEnrollment | null>(null);
   const [enrolling,  setEnrolling]  = useState(false);
   const [lessonsMap, setLessonsMap] = useState<Record<string, ApiLesson[]>>({});
 
+  // Fetch course detail + per-subject lessons
   useEffect(() => {
     if (!courseId) return;
     let cancelled = false;
     getCourseById(courseId).then(async (r) => {
       if (cancelled) return;
       setApiCourse(r.data);
-      // Fetch lessons for each subject so the curriculum tree shows full detail
       const sems: any[] = Array.isArray((r.data as any).semesters) ? (r.data as any).semesters : [];
       const allSubjects = sems.flatMap((s: any) => s.subjects ?? []);
       const results = await Promise.allSettled(
@@ -84,9 +86,10 @@ export function CourseDetailScreen({ courseId, course, onBack, onPlay, onEnrol }
     return () => { cancelled = true; };
   }, [courseId]);
 
-  // Resolved display values — API data takes precedence over mock
-  const title   = apiCourse?.title ?? course?.title ?? '';
-  const enrolled = enrolment?.state === 'approved' || (course?.progress ?? 0) > 0;
+  const title       = apiCourse?.title ?? course?.title ?? '';
+  const hasProgress = (course?.progress ?? 0) > 0;
+  // enrolled = API says approved, OR has mock progress, OR opened from enrolled bucket
+  const enrolled    = enrolment?.state === 'approved' || hasProgress || !!isEnrolled;
 
   const handleEnrol = async () => {
     if (!courseId || enrolling) return;
@@ -127,10 +130,8 @@ export function CourseDetailScreen({ courseId, course, onBack, onPlay, onEnrol }
     });
   };
   const handleShare = () => toast.info(`Sharing "${title}"…`);
-  const handleMessageInstructor = () => toast.info(`Opening chat with the instructor.`);
 
-  // Curriculum: use real API semesters when available, fall back to mock
-  const curriculum = apiCourse?.semesters ?? (SAMPLE_BUILDER_COURSE.semesters as any[]);
+  const curriculum   = apiCourse?.semesters ?? (SAMPLE_BUILDER_COURSE.semesters as any[]);
   const totalLessons = useMemo(
     () => curriculum.reduce((n: number, sem: any) =>
       n + (sem.subjects ?? []).reduce((m: number, s: any) =>
@@ -152,10 +153,7 @@ export function CourseDetailScreen({ courseId, course, onBack, onPlay, onEnrol }
           </>
         }
       />
-      <ScrollView
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: 100 }}
-      >
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 100 }}>
         <View style={styles.coverWrap}>
           <CourseCover kind={course?.kind ?? 'cs'} emblem={course?.emblem ?? '📘'} tag={course?.tag ?? ''} height={180} />
         </View>
@@ -170,23 +168,14 @@ export function CourseDetailScreen({ courseId, course, onBack, onPlay, onEnrol }
             <View style={styles.dotSep} />
             <Text style={styles.metaT}>{course?.lessons ?? (apiCourse?.semesters?.length ?? 0)} {course ? 'lessons' : 'semesters'}</Text>
           </View>
-
-          <Pressable style={styles.instructorRow} onPress={handleMessageInstructor}>
-            <Avatar size={40} name={apiCourse?.createdByName ?? course?.instructor ?? 'Instructor'} variant="dark" />
-            <View style={{ flex: 1 }}>
-              <Text style={styles.instructorLabel}>Instructor</Text>
-              <Text style={styles.instructorName}>{apiCourse?.createdByName ?? course?.instructor ?? '—'}</Text>
-            </View>
-            <MessageCircle size={18} color={colors.bodyGreen} />
-          </Pressable>
         </View>
 
         <View style={styles.tabsWrap}>
           <Tabs
             items={[
-              { id: 'overview', label: 'Overview' },
+              { id: 'overview',   label: 'Overview' },
               { id: 'curriculum', label: 'Curriculum', count: totalLessons },
-              { id: 'reviews', label: 'Reviews' },
+              { id: 'reviews',    label: 'Reviews' },
             ]}
             active={tab}
             onChange={setTab}
@@ -221,10 +210,10 @@ export function CourseDetailScreen({ courseId, course, onBack, onPlay, onEnrol }
               <View style={styles.card}>
                 <Text style={styles.cardTitle}>What you'll learn</Text>
                 {[
-                  'Solve linear equations confidently',
-                  'Graph slope-intercept and standard form',
-                  'Apply ratios and proportions to real problems',
-                  'Read and interpret data sets',
+                  'Solid biblical foundations for daily life',
+                  'Understanding of God\'s word through structured study',
+                  'Practical application of faith in community',
+                  'Deeper connection through cell groups',
                 ].map(line => (
                   <View key={line} style={styles.learnRow}>
                     <Check size={14} color={colors.success} />
@@ -236,7 +225,12 @@ export function CourseDetailScreen({ courseId, course, onBack, onPlay, onEnrol }
           )}
 
           {tab === 'curriculum' && (
-            <CurriculumTree semesters={curriculum} lessonsMap={lessonsMap} onPlayActive={onPlay} />
+            <CurriculumTree
+              semesters={curriculum}
+              lessonsMap={lessonsMap}
+              onPlayActive={onPlay}
+              onSubject={onSubject}
+            />
           )}
 
           {tab === 'reviews' && (
@@ -259,8 +253,8 @@ export function CourseDetailScreen({ courseId, course, onBack, onPlay, onEnrol }
                 </View>
               </View>
               {[
-                { name: 'Imal de Silva',  when: '3 d ago', stars: 5, text: 'Lessons are short, focused, and easy to follow. The worksheets really cement the concepts.' },
-                { name: 'Tharushi J.',    when: '1 w ago', stars: 5, text: "Best math content I've found online. Re-watched the slope-intercept lesson three times." },
+                { name: 'Imal de Silva',  when: '3 d ago', stars: 5, text: 'Lessons are short, focused, and easy to follow. The study material really cements the concepts.' },
+                { name: 'Tharushi J.',    when: '1 w ago', stars: 5, text: "Best Bible School content I've found. Re-watched the foundations lesson three times." },
               ].map(r => (
                 <View key={r.name} style={styles.reviewCard}>
                   <View style={styles.reviewHeadRow}>
@@ -283,18 +277,20 @@ export function CourseDetailScreen({ courseId, course, onBack, onPlay, onEnrol }
           <Text style={styles.barLabelTop}>Course access</Text>
           <Text style={styles.barValue}>
             {enrolment?.state === 'approved'
-              ? 'Enrolled ✓'
+              ? hasProgress ? `In progress · ${course?.progress ?? 0}%` : 'Enrolled · not started'
               : enrolment?.state === 'pending'
               ? 'Awaiting approval'
-              : (course?.progress ?? 0) > 0
-              ? `Enrolled · ${course?.progress ?? 0}%`
-              : 'Free with approval'}
+              : hasProgress ? `In progress · ${course?.progress ?? 0}%`
+              : enrolled    ? 'Enrolled · not started'
+              :               'Free with approval'}
           </Text>
         </View>
-        {enrolled ? (
+        {hasProgress || enrolment?.state === 'approved' ? (
           <Button size="lg" leftIcon={<Play size={16} color={colors.white} />} onPress={onPlay}>
-            Continue learning
+            {hasProgress ? 'Resume' : 'Start'}
           </Button>
+        ) : enrolled ? (
+          <Button size="lg" leftIcon={<Play size={16} color={colors.white} />} onPress={onPlay}>Start</Button>
         ) : enrolment?.state === 'pending' ? (
           <Button size="lg" variant="secondary" disabled>Pending approval</Button>
         ) : (
@@ -313,13 +309,12 @@ export function CourseDetailScreen({ courseId, course, onBack, onPlay, onEnrol }
 }
 
 function CurriculumTree({
-  semesters,
-  lessonsMap,
-  onPlayActive,
+  semesters, lessonsMap, onPlayActive, onSubject,
 }: {
   semesters: BuilderSemester[];
   lessonsMap: Record<string, ApiLesson[]>;
   onPlayActive: () => void;
+  onSubject?: (subject: any, semesterTitle: string) => void;
 }) {
   const colors = useColors();
   const styles = useThemedStyles(createStyles);
@@ -332,16 +327,12 @@ function CurriculumTree({
   return (
     <View style={{ gap: 10 }}>
       {semesters.map((sem, i) => {
-        const isOpen = !!open[sem.id];
-        const subjects = (sem as any).subjects ?? [];
+        const isOpen       = !!open[sem.id];
+        const subjects     = (sem as any).subjects ?? [];
         const subjectCount = subjects.length;
-        // Use fetched lessonsMap for counts when available
-        const lessonCount = subjects.reduce((n: number, s: any) => {
-          const fetchedLessons = lessonsMap[s.id];
-          const count = fetchedLessons !== undefined
-            ? fetchedLessons.length
-            : (s.lessons?.length ?? 0);
-          return n + count;
+        const lessonCount  = subjects.reduce((n: number, s: any) => {
+          const fetched = lessonsMap[s.id];
+          return n + (fetched !== undefined ? fetched.length : (s.lessons?.length ?? 0));
         }, 0);
 
         return (
@@ -359,35 +350,36 @@ function CurriculumTree({
                   {subjectCount} subject{subjectCount === 1 ? '' : 's'} · {lessonCount} lesson{lessonCount === 1 ? '' : 's'}
                 </Text>
               </View>
-              {isOpen
-                ? <ChevronUp size={18} color={colors.white} />
-                : <ChevronDown size={18} color={colors.white} />}
+              {isOpen ? <ChevronUp size={18} color={colors.white} /> : <ChevronDown size={18} color={colors.white} />}
             </Pressable>
 
             {isOpen && (
               <View style={styles.curSemBody}>
                 {subjects.map((sub: any) => {
-                  // Prefer lessons fetched via API; fall back to embedded array
                   const lessons: any[] = lessonsMap[sub.id] ?? sub.lessons ?? [];
                   return (
-                  <View key={sub.id} style={styles.curSubject}>
-                    <View style={styles.curSubjectHead}>
-                      <View style={styles.curSubjectIco}>
-                        <BookOpen size={13} color={colors.primary} />
-                      </View>
-                      <Text style={styles.curSubjectTitle}>{sub.title}</Text>
-                      <Text style={styles.curSubjectCount}>{lessons.length}</Text>
+                    <View key={sub.id} style={styles.curSubject}>
+                      <Pressable
+                        style={styles.curSubjectHead}
+                        onPress={onSubject ? () => onSubject(sub, (sem as any).title ?? '') : undefined}
+                      >
+                        <View style={styles.curSubjectIco}>
+                          <BookOpen size={13} color={colors.primary} />
+                        </View>
+                        <Text style={styles.curSubjectTitle}>{sub.title}</Text>
+                        <Text style={styles.curSubjectCount}>{lessons.length}</Text>
+                        {onSubject && <ChevronRight size={14} color={colors.bodyGreen} />}
+                      </Pressable>
+                      {lessons.map((lesson: any, lessonIdx: number) => (
+                        <CurriculumLesson
+                          key={lesson.id}
+                          index={lessonIdx + 1}
+                          lesson={lesson}
+                          isActive={i === 1 && lessonIdx === 0}
+                          onPress={i === 1 && lessonIdx === 0 ? onPlayActive : undefined}
+                        />
+                      ))}
                     </View>
-                    {lessons.map((lesson: any, lessonIdx: number) => (
-                      <CurriculumLesson
-                        key={lesson.id}
-                        index={lessonIdx + 1}
-                        lesson={lesson}
-                        isActive={i === 1 && lessonIdx === 0}
-                        onPress={i === 1 && lessonIdx === 0 ? onPlayActive : undefined}
-                      />
-                    ))}
-                  </View>
                   );
                 })}
               </View>
@@ -404,17 +396,14 @@ function CurriculumLesson({
 }: { index: number; lesson: BuilderLesson; isActive?: boolean; onPress?: () => void }) {
   const colors = useColors();
   const styles = useThemedStyles(createStyles);
-  const Icon = isActive ? PlayCircle : CheckCircle;
+  const Icon      = isActive ? PlayCircle : CheckCircle;
   const iconColor = isActive ? colors.successDeep : colors.muted;
   return (
     <Pressable
       onPress={onPress}
       style={[
         styles.curLesson,
-        isActive && {
-          backgroundColor: 'rgba(188,233,85,0.10)',
-          borderColor: 'rgba(188,233,85,0.40)',
-        },
+        isActive && { backgroundColor: 'rgba(188,233,85,0.10)', borderColor: 'rgba(188,233,85,0.40)' },
       ]}
     >
       <View style={styles.curLessonIco}>
@@ -443,113 +432,56 @@ function CurriculumLesson({
 }
 
 const createStyles = (colors: Colors) => StyleSheet.create({
-  coverWrap: { paddingHorizontal: 16 },
-  head: { paddingHorizontal: 16, paddingTop: 16 },
-  title: { fontSize: 22, fontWeight: '700', color: colors.primary, letterSpacing: -0.4, lineHeight: 26 },
-  meta: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 8 },
-  metaB: { fontSize: 11, fontWeight: '700', color: colors.primary },
-  metaT: { fontSize: 11, fontWeight: '500', color: colors.bodyGreen },
-  dotSep: { width: 3, height: 3, borderRadius: 2, backgroundColor: colors.muted, marginHorizontal: 2 },
-  instructorRow: {
-    flexDirection: 'row', alignItems: 'center', gap: 10,
-    marginTop: 16, padding: 12,
-    backgroundColor: colors.lightGray, borderRadius: 12,
-  },
-  instructorLabel: { fontSize: 11, color: colors.bodyGreen, fontWeight: '500' },
-  instructorName: { fontSize: 14, fontWeight: '700', color: colors.primary },
-  tabsWrap: { paddingHorizontal: 16, marginTop: 20 },
-  tabContent: { padding: 16, gap: 14 },
-  desc: { fontSize: 14, color: colors.bodyGreen, lineHeight: 20 },
-  featureGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  feature: {
-    flexDirection: 'row', alignItems: 'center', gap: 10,
-    padding: 10, backgroundColor: colors.surface,
-    borderColor: colors.stroke, borderWidth: 1, borderRadius: 12,
-    width: '48%',
-  },
-  featureIcon: {
-    width: 32, height: 32, borderRadius: 9,
-    backgroundColor: colors.lightGray,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  featureLabel: { fontSize: 11, color: colors.bodyGreen },
-  featureVal: { fontSize: 13, fontWeight: '700', color: colors.primary },
-  card: {
-    padding: 14, gap: 8,
-    backgroundColor: colors.surface,
-    borderColor: colors.stroke, borderWidth: 1, borderRadius: 14,
-  },
-  cardTitle: { fontSize: 14, fontWeight: '700', color: colors.primary },
-  learnRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
-  learnText: { flex: 1, fontSize: 13, color: colors.bodyGreen, lineHeight: 18 },
-  curSemester: { backgroundColor: colors.brand, borderRadius: 14, overflow: 'hidden' },
-  curSemHead: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12 },
-  curSemIco: {
-    width: 32, height: 32, borderRadius: 9,
-    backgroundColor: 'rgba(188,233,85,0.16)',
-    alignItems: 'center', justifyContent: 'center',
-  },
-  curSemName: { color: colors.white, fontSize: 14, fontWeight: '700', letterSpacing: -0.2 },
-  curSemMeta: { color: 'rgba(255,255,255,0.55)', fontSize: 11, marginTop: 2 },
-  curSemBody: { paddingHorizontal: 8, paddingBottom: 8, gap: 8 },
-  curSubject: {
-    backgroundColor: colors.surface,
-    borderRadius: 12, padding: 8, gap: 6,
-  },
+  coverWrap:      { paddingHorizontal: 16 },
+  head:           { paddingHorizontal: 16, paddingTop: 16 },
+  title:          { fontSize: 22, fontWeight: '700', color: colors.primary, letterSpacing: -0.4, lineHeight: 26 },
+  meta:           { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 8 },
+  metaB:          { fontSize: 11, fontWeight: '700', color: colors.primary },
+  metaT:          { fontSize: 11, fontWeight: '500', color: colors.bodyGreen },
+  dotSep:         { width: 3, height: 3, borderRadius: 2, backgroundColor: colors.muted, marginHorizontal: 2 },
+  tabsWrap:       { paddingHorizontal: 16, marginTop: 20 },
+  tabContent:     { padding: 16, gap: 14 },
+  desc:           { fontSize: 14, color: colors.bodyGreen, lineHeight: 20 },
+  featureGrid:    { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  feature:        { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 10, backgroundColor: colors.surface, borderColor: colors.stroke, borderWidth: 1, borderRadius: 12, width: '48%' },
+  featureIcon:    { width: 32, height: 32, borderRadius: 9, backgroundColor: colors.lightGray, alignItems: 'center', justifyContent: 'center' },
+  featureLabel:   { fontSize: 11, color: colors.bodyGreen },
+  featureVal:     { fontSize: 13, fontWeight: '700', color: colors.primary },
+  card:           { padding: 14, gap: 8, backgroundColor: colors.surface, borderColor: colors.stroke, borderWidth: 1, borderRadius: 14 },
+  cardTitle:      { fontSize: 14, fontWeight: '700', color: colors.primary },
+  learnRow:       { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
+  learnText:      { flex: 1, fontSize: 13, color: colors.bodyGreen, lineHeight: 18 },
+  curSemester:    { backgroundColor: colors.brand, borderRadius: 14, overflow: 'hidden' },
+  curSemHead:     { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12 },
+  curSemIco:      { width: 32, height: 32, borderRadius: 9, backgroundColor: 'rgba(188,233,85,0.16)', alignItems: 'center', justifyContent: 'center' },
+  curSemName:     { color: colors.white, fontSize: 14, fontWeight: '700', letterSpacing: -0.2 },
+  curSemMeta:     { color: 'rgba(255,255,255,0.55)', fontSize: 11, marginTop: 2 },
+  curSemBody:     { paddingHorizontal: 8, paddingBottom: 8, gap: 8 },
+  curSubject:     { backgroundColor: colors.surface, borderRadius: 12, padding: 8, gap: 6 },
   curSubjectHead: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 4, paddingTop: 4 },
-  curSubjectIco: {
-    width: 24, height: 24, borderRadius: 7,
-    backgroundColor: colors.lightGray,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  curSubjectTitle: { flex: 1, fontSize: 13, fontWeight: '700', color: colors.primary, letterSpacing: -0.1 },
-  curSubjectCount: {
-    fontSize: 10, fontWeight: '700', color: colors.primary,
-    paddingHorizontal: 7, paddingVertical: 2,
-    backgroundColor: colors.lightGray, borderRadius: 9999,
-  },
-  curLesson: {
-    flexDirection: 'row', alignItems: 'flex-start', gap: 10,
-    padding: 10,
-    backgroundColor: colors.lightGray,
-    borderColor: 'transparent', borderWidth: 1, borderRadius: 10,
-  },
-  curLessonIco: {
-    width: 24, height: 24, borderRadius: 12,
-    backgroundColor: colors.surface,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  curLessonStep: { fontSize: 10, color: colors.bodyGreen, fontWeight: '600', letterSpacing: 0.3 },
+  curSubjectIco:  { width: 24, height: 24, borderRadius: 7, backgroundColor: colors.lightGray, alignItems: 'center', justifyContent: 'center' },
+  curSubjectTitle:{ flex: 1, fontSize: 13, fontWeight: '700', color: colors.primary, letterSpacing: -0.1 },
+  curSubjectCount:{ fontSize: 10, fontWeight: '700', color: colors.primary, paddingHorizontal: 7, paddingVertical: 2, backgroundColor: colors.lightGray, borderRadius: 9999 },
+  curLesson:      { flexDirection: 'row', alignItems: 'flex-start', gap: 10, padding: 10, backgroundColor: colors.lightGray, borderColor: 'transparent', borderWidth: 1, borderRadius: 10 },
+  curLessonIco:   { width: 24, height: 24, borderRadius: 12, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center' },
+  curLessonStep:  { fontSize: 10, color: colors.bodyGreen, fontWeight: '600', letterSpacing: 0.3 },
   curLessonTitle: { fontSize: 13, fontWeight: '700', color: colors.primary, marginTop: 1 },
-  curLessonMeta: { flexDirection: 'row', gap: 4, marginTop: 4 },
-  metaChip: {
-    flexDirection: 'row', alignItems: 'center', gap: 3,
-    paddingHorizontal: 6, paddingVertical: 2, borderRadius: 9999,
-    backgroundColor: colors.surface,
-  },
-  metaChipText: { fontSize: 9, fontWeight: '700', color: colors.bodyGreen },
-  reviewHead: {
-    flexDirection: 'row', alignItems: 'center', gap: 16,
-    padding: 14, backgroundColor: colors.surface,
-    borderColor: colors.stroke, borderWidth: 1, borderRadius: 14,
-  },
-  bigRating: { fontSize: 36, fontWeight: '700', color: colors.primary, letterSpacing: -1, lineHeight: 38 },
-  stars: { fontSize: 12, color: colors.warning, letterSpacing: 2, marginTop: 4 },
-  reviewsCount: { fontSize: 11, color: colors.bodyGreen, marginTop: 2 },
-  barRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  barLabel: { fontSize: 11, color: colors.bodyGreen, width: 10 },
-  barTrack: { flex: 1, height: 4, backgroundColor: colors.stroke, borderRadius: 4, overflow: 'hidden' },
-  barFill: { height: '100%', backgroundColor: colors.accent },
-  reviewCard: {
-    padding: 14,
-    backgroundColor: colors.surface,
-    borderColor: colors.stroke, borderWidth: 1, borderRadius: 14,
-    gap: 8,
-  },
-  reviewHeadRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  reviewName: { fontSize: 13, fontWeight: '700', color: colors.primary },
-  reviewSub: { fontSize: 11, color: colors.muted },
-  reviewBody: { fontSize: 13, color: colors.bodyGreen, lineHeight: 18 },
+  curLessonMeta:  { flexDirection: 'row', gap: 4, marginTop: 4 },
+  metaChip:       { flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 9999, backgroundColor: colors.surface },
+  metaChipText:   { fontSize: 9, fontWeight: '700', color: colors.bodyGreen },
+  reviewHead:     { flexDirection: 'row', alignItems: 'center', gap: 16, padding: 14, backgroundColor: colors.surface, borderColor: colors.stroke, borderWidth: 1, borderRadius: 14 },
+  bigRating:      { fontSize: 36, fontWeight: '700', color: colors.primary, letterSpacing: -1, lineHeight: 38 },
+  stars:          { fontSize: 12, color: colors.warning, letterSpacing: 2, marginTop: 4 },
+  reviewsCount:   { fontSize: 11, color: colors.bodyGreen, marginTop: 2 },
+  barRow:         { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  barLabel:       { fontSize: 11, color: colors.bodyGreen, width: 10 },
+  barTrack:       { flex: 1, height: 4, backgroundColor: colors.stroke, borderRadius: 4, overflow: 'hidden' },
+  barFill:        { height: '100%', backgroundColor: colors.accent },
+  reviewCard:     { padding: 14, backgroundColor: colors.surface, borderColor: colors.stroke, borderWidth: 1, borderRadius: 14, gap: 8 },
+  reviewHeadRow:  { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  reviewName:     { fontSize: 13, fontWeight: '700', color: colors.primary },
+  reviewSub:      { fontSize: 11, color: colors.muted },
+  reviewBody:     { fontSize: 13, color: colors.bodyGreen, lineHeight: 18 },
   stickyBar: {
     position: 'absolute', left: 0, right: 0, bottom: 0,
     paddingHorizontal: 16, paddingTop: 12, paddingBottom: 24,
@@ -558,5 +490,5 @@ const createStyles = (colors: Colors) => StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', gap: 10,
   },
   barLabelTop: { fontSize: 11, color: colors.bodyGreen, fontWeight: '500' },
-  barValue: { fontSize: 14, fontWeight: '700', color: colors.primary },
+  barValue:    { fontSize: 14, fontWeight: '700', color: colors.primary },
 });
