@@ -22,6 +22,15 @@ interface Props {
   onForgotPassword: (email: string) => void;
 }
 
+// ─── Frontend-only mock logins (Leader + G12) ────────────────────────────────
+// Lets us preview the Leader/G12 dashboards before backend integration lands.
+// These bypass Firebase entirely — no real account is required.
+const MOCK_LOGINS: Record<string, { role: 'leader' | 'g12'; firstName: string; lastName: string; uid: string }> = {
+  'leader@tccr.lk': { role: 'leader', firstName: 'Sahan',          lastName: 'Wijeratne', uid: 'mock-leader' },
+  'g12@tccr.lk':    { role: 'g12',    firstName: 'Pastor Roshan',  lastName: 'F.',         uid: 'mock-g12'    },
+};
+const MOCK_PASSWORD = 'tccr1234';
+
 function firebaseErrorMessage(code: string): string {
   switch (code) {
     case 'auth/user-not-found':    return 'No account found for this email.';
@@ -54,6 +63,34 @@ export function SignInScreen({ onSubmit, onSwitchToSignUp, onBack, onForgotPassw
     if (!canSubmit || submitting || locked) return;
     setSubmitting(true);
     setAuthError(null);
+
+    // Mock-login shortcut: bypass Firebase for the preview-only Leader/G12 accounts.
+    const mock = MOCK_LOGINS[email.trim().toLowerCase()];
+    if (mock) {
+      if (password !== MOCK_PASSWORD) {
+        setAuthError('Incorrect password.');
+        setSubmitting(false);
+        return;
+      }
+      const now = new Date().toISOString();
+      setProfile({
+        uid:             mock.uid,
+        email:           email.trim().toLowerCase(),
+        role:            'admin',                 // satisfies ApiUserProfile typing; not used for routing
+        roles:           ['admin'],
+        status:          'approved',
+        firstName:       mock.firstName,
+        lastName:        mock.lastName,
+        profilePhotoUrl: null,
+        createdAt:       now,
+        updatedAt:       now,
+      });
+      setRole(mock.role);
+      setSubmitting(false);
+      onSubmit();
+      return;
+    }
+
     try {
       const { role, profile } = await loginUser(email.trim(), password);
       setProfile(profile);
