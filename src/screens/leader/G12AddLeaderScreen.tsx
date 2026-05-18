@@ -57,11 +57,6 @@ export function G12AddLeaderScreen({ onBack, onSubmit }: Props) {
         title="Add a leader"
         subtitle="G12 oversight"
         leading={<IconBtn onPress={onBack}><ArrowLeft size={20} color={colors.primary} /></IconBtn>}
-        trailing={
-          <Pressable onPress={onBack} hitSlop={8}>
-            <Text style={styles.cancelTrailing}>Cancel</Text>
-          </Pressable>
-        }
       />
 
       <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
@@ -75,8 +70,8 @@ export function G12AddLeaderScreen({ onBack, onSubmit }: Props) {
                 style={[styles.seg, active && styles.segActive]}
               >
                 {m === 'promote'
-                  ? <Users size={13} color={active ? colors.primary : colors.bodyGreen} />
-                  : <Plus  size={13} color={active ? colors.primary : colors.bodyGreen} />}
+                  ? <Users size={13} color={active ? colors.white : colors.primary} />
+                  : <Plus  size={13} color={active ? colors.white : colors.primary} />}
                 <Text style={[styles.segText, active && styles.segTextActive]}>
                   {m === 'promote' ? 'Promote member' : 'Create new'}
                 </Text>
@@ -250,21 +245,21 @@ function Field({ label, hint, children }: { label?: string; hint?: string; child
 
 const createStyles = (colors: Colors) => StyleSheet.create({
   body:        { padding: 16, paddingBottom: 130, gap: 10 },
-  cancelTrailing: { fontSize: 12, fontWeight: '700', color: colors.bodyGreen, paddingHorizontal: 6 },
   sectionHead: { marginTop: 6, marginBottom: 4 },
   row2:        { flexDirection: 'row', gap: 10 },
 
   segments: {
-    flexDirection: 'row', gap: 4, padding: 4,
-    backgroundColor: colors.lightGray, borderRadius: 12,
+    flexDirection: 'row', gap: 8,
   },
   seg: {
-    flex: 1, paddingVertical: 8, paddingHorizontal: 10, borderRadius: 9,
+    flex: 1, paddingVertical: 10, paddingHorizontal: 10, borderRadius: 12,
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
+    borderWidth: 1.5, borderColor: colors.primary,
+    backgroundColor: colors.surface,
   },
-  segActive:   { backgroundColor: colors.surface },
-  segText:     { fontSize: 13, fontWeight: '600', color: colors.bodyGreen },
-  segTextActive:{ color: colors.primary },
+  segActive:   { backgroundColor: colors.brand, borderColor: colors.brand },
+  segText:     { fontSize: 13, fontWeight: '600', color: colors.primary },
+  segTextActive:{ color: colors.white },
 
   searchWrap: {
     flexDirection: 'row', alignItems: 'center', gap: 8,

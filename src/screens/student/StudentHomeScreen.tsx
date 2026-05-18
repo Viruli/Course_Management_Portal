@@ -1,6 +1,6 @@
 import React from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Bell, Play, BookOpen, Users, Award, Send } from 'lucide-react-native';
+import { Bell, Play, BookOpen, Users, Award, Send, ChevronRight } from 'lucide-react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Avatar } from '../../components/Avatar';
 import { IconBtn } from '../../components/IconBtn';
@@ -12,7 +12,6 @@ import { SectionHeader } from '../../components/SectionHeader';
 import { COURSES, LESSON } from '../../data/mock';
 import { useProfileStore, fullName } from '../../store/profileStore';
 import { useNotificationsStore } from '../../store/notificationsStore';
-import { toast } from '../../store/uiStore';
 import type { Colors } from '../../theme/colors';
 import { useColors, useThemedStyles } from '../../theme/useThemedStyles';
 import type { Course } from '../../data/types';
@@ -20,29 +19,30 @@ import type { Course } from '../../data/types';
 interface Props {
   onContinue: () => void;
   onCourse: (c: Course) => void;
-  onTabChange: (tab: 'home' | 'browse' | 'mine' | 'profile') => void;
+  onTabChange: (tab: 'home' | 'cells' | 'bible' | 'profile') => void;
   onBell: () => void;
 }
 
 const TRACKS = [
   { Icon: BookOpen, label: 'New Believer', color: 'rgba(188,233,85,0.20)' },
   { Icon: Users,    label: 'Discipleship', color: 'rgba(74,222,128,0.15)' },
-  { Icon: Award,    label: 'Leadership',   color: 'rgba(253,224,71,0.15)'  },
+  { Icon: Award,    label: 'Leadership',   color: 'rgba(253,224,71,0.15)' },
   { Icon: Send,     label: 'Outreach',     color: 'rgba(96,165,250,0.15)' },
 ];
 
 export function StudentHomeScreen({ onContinue, onCourse, onTabChange, onBell }: Props) {
-  const colors = useColors();
-  const styles = useThemedStyles(createStyles);
-  const inProgress   = COURSES.filter((c) => c.progress > 0);
-  const recommended  = COURSES.filter((c) => c.progress === 0).slice(0, 2);
-  const current      = COURSES.find((c) => c.id === 'math')!;
-  const profile      = useProfileStore((s) => s.profiles.student);
-  const unread       = useNotificationsStore((s) => s.byAudience.student.filter((n) => !n.read).length);
+  const colors   = useColors();
+  const styles   = useThemedStyles(createStyles);
+  const inProgress  = COURSES.filter((c) => c.progress > 0);
+  const recommended = COURSES.filter((c) => c.progress === 0).slice(0, 2);
+  const current     = COURSES.find((c) => c.id === 'math')!;
+  const profile     = useProfileStore((s) => s.profiles.student);
+  const unread      = useNotificationsStore((s) => s.byAudience.student.filter((n) => !n.read).length);
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.pageBg }}>
       <ScrollView showsVerticalScrollIndicator={false}>
+        {/* ── Hero ─────────────────────────────────────────────────────────── */}
         <SafeAreaView edges={['top']} style={styles.hero}>
           <View style={styles.heroGlow} pointerEvents="none" />
 
@@ -66,6 +66,7 @@ export function StudentHomeScreen({ onContinue, onCourse, onTabChange, onBell }:
             <Text style={{ color: colors.white, fontWeight: '700' }}>3 lessons</Text> this week.
           </Text>
 
+          {/* Continue card */}
           <Pressable onPress={onContinue} style={styles.resume}>
             <View style={styles.playWrap}>
               <Play size={22} color={colors.accent} strokeWidth={2} />
@@ -82,15 +83,28 @@ export function StudentHomeScreen({ onContinue, onCourse, onTabChange, onBell }:
         </SafeAreaView>
 
         <View style={styles.body}>
+          {/* Stats */}
           <View style={styles.statsRow}>
-            <Stat icon="BookOpen" label="Enrolled"   value={profile.enrolled ?? 0} />
-            <Stat icon="Clock"    label="Hours"       value={profile.hours ?? 0} />
-            <Stat icon="Flame"    label="Day streak"  value={profile.streak ?? 0} delta="+1" />
+            <Stat icon="BookOpen" label="Enrolled"  value={profile.enrolled ?? 0} />
+            <Stat icon="Clock"    label="Hours"      value={profile.hours ?? 0} />
+            <Stat icon="Flame"    label="Day streak" value={profile.streak ?? 0} delta="+1" />
           </View>
+
+          {/* Cell group quick link */}
+          <Pressable onPress={() => onTabChange('cells')} style={styles.cellCard}>
+            <View style={styles.cellIco}>
+              <Users size={18} color={colors.primary} />
+            </View>
+            <View style={styles.cellBody}>
+              <Text style={styles.cellTitle}>Care Cell — Mt Lavinia</Text>
+              <Text style={styles.cellSub}>Your cell group · Wed 7:00 PM</Text>
+            </View>
+            <ChevronRight size={16} color={colors.bodyGreen} />
+          </Pressable>
 
           {/* In progress */}
           <View style={{ gap: 12 }}>
-            <SectionHeader title="In progress" actionLabel="View all" onAction={() => onTabChange('mine')} />
+            <SectionHeader title="In progress" actionLabel="View all" onAction={() => onTabChange('bible')} />
             <ScrollView
               horizontal showsHorizontalScrollIndicator={false}
               contentContainerStyle={{ gap: 12, paddingRight: 16 }}
@@ -111,7 +125,7 @@ export function StudentHomeScreen({ onContinue, onCourse, onTabChange, onBell }:
               {TRACKS.map((t) => (
                 <Pressable
                   key={t.label}
-                  onPress={() => onTabChange('browse')}
+                  onPress={() => onTabChange('bible')}
                   style={[styles.trackItem, { backgroundColor: t.color }]}
                 >
                   <View style={styles.trackIco}>
@@ -125,7 +139,7 @@ export function StudentHomeScreen({ onContinue, onCourse, onTabChange, onBell }:
 
           {/* Recommended */}
           <View style={{ gap: 12 }}>
-            <SectionHeader title="Recommended for you" actionLabel="View all" onAction={() => onTabChange('browse')} />
+            <SectionHeader title="Recommended for you" actionLabel="View all" onAction={() => onTabChange('bible')} />
             <View style={{ gap: 12 }}>
               {recommended.map((c) => (
                 <RecCard key={c.id} course={c} onPress={() => onCourse(c)} />
@@ -173,12 +187,29 @@ const createStyles = (colors: Colors) => StyleSheet.create({
   resumeNum:     { fontSize: 11, color: 'rgba(255,255,255,0.6)', marginTop: 2 },
   body:          { padding: 16, gap: 20, paddingBottom: 24 },
   statsRow:      { flexDirection: 'row', gap: 8 },
-  trackGrid:     { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+
+  // Cell group card
+  cellCard: {
+    flexDirection: 'row', alignItems: 'center', gap: 12,
+    backgroundColor: colors.surface,
+    borderColor: colors.stroke, borderWidth: 1,
+    borderRadius: 14, padding: 12,
+  },
+  cellIco: {
+    width: 40, height: 40, borderRadius: 12,
+    backgroundColor: 'rgba(188,233,85,0.20)',
+    alignItems: 'center', justifyContent: 'center',
+  },
+  cellBody:  { flex: 1 },
+  cellTitle: { fontSize: 14, fontWeight: '700', color: colors.primary },
+  cellSub:   { fontSize: 12, color: colors.bodyGreen, marginTop: 2 },
+
+  // Tracks
+  trackGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   trackItem: {
     width: '47%',
     borderColor: colors.stroke, borderWidth: 1,
-    borderRadius: 14, paddingVertical: 14,
-    paddingHorizontal: 12, gap: 8,
+    borderRadius: 14, paddingVertical: 14, paddingHorizontal: 12, gap: 8,
   },
   trackIco:   { width: 36, height: 36, borderRadius: 10, backgroundColor: 'rgba(255,255,255,0.40)', alignItems: 'center', justifyContent: 'center' },
   trackLabel: { fontSize: 13, fontWeight: '700', color: colors.primary },
