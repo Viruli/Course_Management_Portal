@@ -139,19 +139,18 @@ export function StudentBibleScreen({ onCourse, onEnrolledCourse, onContinue }: P
         }
       />
 
-      {/* Top segment bar */}
-      <ScrollView
-        horizontal showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.segBar}
-        style={styles.segBarWrap}
-      >
+      {/* Top segment bar — fixed View so height never shifts between tabs */}
+      <View style={styles.segBarWrap}>
         {SUB_TABS.map((t) => (
           <Pressable
             key={t.id}
             onPress={() => setTab(t.id)}
             style={[styles.seg, tab === t.id && styles.segActive]}
           >
-            <Text style={[styles.segLabel, tab === t.id && styles.segLabelActive]}>
+            <Text
+              numberOfLines={1}
+              style={[styles.segLabel, tab === t.id && styles.segLabelActive]}
+            >
               {t.label}
             </Text>
             {(t.badge ?? 0) > 0 && (
@@ -161,7 +160,7 @@ export function StudentBibleScreen({ onCourse, onEnrolledCourse, onContinue }: P
             )}
           </Pressable>
         ))}
-      </ScrollView>
+      </View>
 
       {/* ── Continue tab ─────────────────────────────────────────────────── */}
       {tab === 'continue' && (
@@ -466,12 +465,22 @@ function RequestCard({ req }: {
 }
 
 const createStyles = (colors: Colors) => StyleSheet.create({
-  // Segment bar
-  segBarWrap:       { backgroundColor: colors.surface, borderBottomColor: colors.stroke, borderBottomWidth: StyleSheet.hairlineWidth },
-  segBar:           { flexDirection: 'row', gap: 6, paddingHorizontal: 14, paddingVertical: 10 },
-  seg:              { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 10, backgroundColor: colors.lightGray, alignItems: 'center', flexDirection: 'row', gap: 6 },
+  // Segment bar — fixed-height row, never resizes between tabs
+  segBarWrap: {
+    flexDirection: 'row', gap: 6,
+    paddingHorizontal: 12, paddingVertical: 10,
+    backgroundColor: colors.surface,
+    borderBottomColor: colors.stroke, borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  seg: {
+    flex: 1,                          // equal share of the row
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+    gap: 4, paddingVertical: 8, paddingHorizontal: 4,
+    borderRadius: 10, backgroundColor: colors.lightGray,
+    overflow: 'hidden',
+  },
   segActive:        { backgroundColor: colors.brand },
-  segLabel:         { fontSize: 12, fontWeight: '700', color: colors.bodyGreen },
+  segLabel:         { fontSize: 11, fontWeight: '700', color: colors.bodyGreen, flexShrink: 1 },
   segLabelActive:   { color: colors.white },
   segBadge:         { paddingHorizontal: 5, paddingVertical: 1, borderRadius: 9999, backgroundColor: colors.error },
   segBadgeText:     { fontSize: 9, fontWeight: '700', color: colors.white },
