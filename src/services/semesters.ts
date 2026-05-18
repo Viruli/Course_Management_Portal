@@ -27,7 +27,7 @@ export function listSemesters(courseId: string): Promise<ApiResult<ApiSemester[]
 
 export function createSemester(
   courseId: string,
-  payload: { title: string },
+  payload: { title: string; openDate?: string | null; endDate?: string | null },
 ): Promise<ApiResult<ApiSemester>> {
   return apiFetch<ApiSemester>(`/courses/${courseId}/semesters`, {
     method: 'POST',
@@ -38,7 +38,7 @@ export function createSemester(
 
 export function updateSemester(
   id: string,
-  patch: { title?: string },
+  patch: { title?: string; openDate?: string | null; endDate?: string | null },
 ): Promise<ApiResult<ApiSemester>> {
   return apiFetch<ApiSemester>(`/semesters/${id}`, {
     method: 'PATCH',

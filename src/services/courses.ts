@@ -152,3 +152,69 @@ export function deleteCourse(id: string): Promise<ApiResult<undefined>> {
     tag:    'courses.delete',
   });
 }
+
+// ─── V2 Batch (intake cohort) — admin CRUD ────────────────────────────────────
+
+export type AdminBatchState = 'draft' | 'open' | 'closed';
+
+export interface ApiAdminBatch {
+  id:          string;
+  courseId:    string;
+  name:        string;
+  intakeStart: string;          // ISO date — enrollment window opens
+  intakeEnd:   string;          // ISO date — enrollment window closes
+  startDate?:  string | null;   // ISO date — course begins for this cohort
+  endDate?:    string | null;   // ISO date — course ends for this cohort
+  state:       AdminBatchState;
+  createdAt:   string;
+  updatedAt:   string;
+}
+
+export interface BatchPayload {
+  name:        string;
+  intakeStart: string;
+  intakeEnd:   string;
+  startDate?:  string | null;
+  endDate?:    string | null;
+  state?:      AdminBatchState;
+}
+
+export function listAdminBatches(courseId: string): Promise<ApiResult<ApiAdminBatch[]>> {
+  return apiFetch<ApiAdminBatch[]>(`/courses/${courseId}/batches`, {
+    method: 'GET',
+    tag:    'batches.list',
+  });
+}
+
+export function createAdminBatch(
+  courseId: string,
+  payload: BatchPayload,
+): Promise<ApiResult<ApiAdminBatch>> {
+  return apiFetch<ApiAdminBatch>(`/courses/${courseId}/batches`, {
+    method: 'POST',
+    body:   payload,
+    tag:    'batches.create',
+  });
+}
+
+export function updateAdminBatch(
+  courseId: string,
+  batchId:  string,
+  patch:    Partial<BatchPayload>,
+): Promise<ApiResult<ApiAdminBatch>> {
+  return apiFetch<ApiAdminBatch>(`/courses/${courseId}/batches/${batchId}`, {
+    method: 'PATCH',
+    body:   patch,
+    tag:    'batches.update',
+  });
+}
+
+export function deleteAdminBatch(
+  courseId: string,
+  batchId:  string,
+): Promise<ApiResult<undefined>> {
+  return apiFetch<undefined>(`/courses/${courseId}/batches/${batchId}`, {
+    method: 'DELETE',
+    tag:    'batches.delete',
+  });
+}
