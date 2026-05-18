@@ -10,6 +10,7 @@ import { MemberCellsScreen } from '../screens/member/MemberCellsScreen';
 import { MemberCellDetailScreen } from '../screens/member/MemberCellDetailScreen';
 import { CourseDetailScreen } from '../screens/student/CourseDetailScreen';
 import { StudentSubjectScreen } from '../screens/student/StudentSubjectScreen';
+import { BatchSelectScreen } from '../screens/student/BatchSelectScreen';
 import { LessonPlayerScreen } from '../screens/student/LessonPlayerScreen';
 import { NotificationsScreen } from '../screens/student/NotificationsScreen';
 import { EditProfileScreen } from '../screens/shared/EditProfileScreen';
@@ -135,13 +136,21 @@ export function StudentTabs() {
             batch={(route.params as any).batch}
             onBack={() => navigation.goBack()}
             onPlay={() => navigation.navigate('LessonPlayer')}
-            onEnrol={() => navigation.goBack()}
+            onEnrol={() => {
+              const params = route.params as any;
+              const courseId    = params.courseId ?? '';
+              const courseTitle = params.course?.title ?? params.courseTitle ?? 'Course';
+              navigation.navigate('BatchSelect', { courseId, courseTitle });
+            }}
             onSubject={(subject, semesterTitle) =>
               navigation.navigate('SubjectDetail', { subject, semesterTitle })
             }
           />
         )}
       </Stack.Screen>
+
+      {/* Batch selection before enrolment */}
+      <Stack.Screen name="BatchSelect" component={BatchSelectScreen as any} />
 
       {/* Subject detail */}
       <Stack.Screen name="SubjectDetail" component={StudentSubjectScreen as any} />

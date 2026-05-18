@@ -17,7 +17,7 @@ import { LESSON, SAMPLE_BUILDER_COURSE } from '../../data/mock';
 import { toast } from '../../store/uiStore';
 import { getCourseById, ApiCourseDetail } from '../../services/courses';
 import { listLessons, ApiLesson } from '../../services/subjects';
-import { enrollInCourse, listMyEnrollments, ApiEnrollment } from '../../services/studentEnrollments';
+import { listMyEnrollments, ApiEnrollment } from '../../services/studentEnrollments';
 import { ApiError } from '../../services/api';
 import type { Colors } from '../../theme/colors';
 import { useColors, useThemedStyles } from '../../theme/useThemedStyles';
@@ -41,7 +41,6 @@ export function CourseDetailScreen({ courseId, course, batch, onBack, onPlay, on
   const [bookmarked, setBookmarked] = useState(false);
   const [apiCourse,  setApiCourse]  = useState<ApiCourseDetail | null>(null);
   const [enrolment,  setEnrolment]  = useState<ApiEnrollment | null>(null);
-  const [enrolling,  setEnrolling]  = useState(false);
   const [lessonsMap, setLessonsMap] = useState<Record<string, ApiLesson[]>>({});
 
   // Fetch course detail + per-subject lessons
@@ -92,37 +91,6 @@ export function CourseDetailScreen({ courseId, course, batch, onBack, onPlay, on
   const hasProgress = (course?.progress ?? 0) > 0;
   // enrolled = API says approved, OR has mock progress, OR opened from enrolled bucket
   const enrolled    = enrolment?.state === 'approved' || hasProgress || !!isEnrolled;
-
-  const handleEnrol = async () => {
-    if (!courseId || enrolling) return;
-    setEnrolling(true);
-    try {
-      const result = await enrollInCourse(courseId);
-      setEnrolment(result.data);
-      onEnrol();
-    } catch (err) {
-      if (err instanceof ApiError) {
-        if (err.code === 'ENROLLMENT_PENDING' || err.code === 'ALREADY_ENROLLED') {
-          listMyEnrollments().then((r) => {
-            const match = r.data.items.find((e) => e.courseId === courseId);
-            if (match) setEnrolment(match);
-          }).catch(() => {});
-        } else if (err.code === 'COOLOFF_ACTIVE') {
-          toast.error('You must wait before re-enrolling after a rejection.');
-        } else if (err.code === 'COURSE_NOT_FOUND') {
-          toast.error('This course is not currently open for enrolment.');
-        } else if (err.code === 'NETWORK_ERROR' || err.code === 'TIMEOUT') {
-          toast.error("Couldn't reach the server. Check your connection.");
-        } else {
-          toast.error(err.message);
-        }
-      } else {
-        toast.error('Something went wrong. Please try again.');
-      }
-    } finally {
-      setEnrolling(false);
-    }
-  };
 
   const handleBookmark = () => {
     setBookmarked((b) => {
@@ -270,10 +238,9 @@ export function CourseDetailScreen({ courseId, course, batch, onBack, onPlay, on
           <Button
             size="lg"
             leftIcon={<Plus size={16} color={colors.white} />}
-            disabled={enrolling}
-            onPress={handleEnrol}
+            onPress={onEnrol}
           >
-            {enrolling ? 'Requesting…' : 'Request enrol'}
+            Request enrol
           </Button>
         )}
       </View>
