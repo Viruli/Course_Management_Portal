@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import {
   Pencil, GraduationCap, Award, Bell, Shield,
-  LifeBuoy, ChevronRight, LogOut,
+  LifeBuoy, ChevronRight, LogOut, Phone,
 } from 'lucide-react-native';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { AppBar } from '../../components/AppBar';
@@ -34,6 +34,7 @@ export function ProfileScreen({ onTabChange, onBell, onEditProfile }: Props) {
     ? `${apiProfile.firstName} ${apiProfile.lastName}`.trim()
     : fullName(mockProfile);
   const displayEmail    = apiProfile?.email    ?? mockProfile.email;
+  const displayPhone    = apiProfile?.phone    ?? mockProfile.phone ?? null;
   const displayPhotoUri = apiProfile?.profilePhotoUrl ?? mockProfile.photoUri;
   const profile = mockProfile; // kept for stats (enrolled/hours/streak) — still mock
   const unread = useNotificationsStore((s) => s.byAudience.student.filter((n) => !n.read).length);
@@ -79,6 +80,12 @@ export function ProfileScreen({ onTabChange, onBell, onEditProfile }: Props) {
           </View>
           <Text style={styles.name}>{displayName}</Text>
           <Text style={styles.email}>{displayEmail}</Text>
+          {displayPhone ? (
+            <View style={styles.phoneRow}>
+              <Phone size={12} color={colors.bodyGreen} />
+              <Text style={styles.phoneText}>{displayPhone}</Text>
+            </View>
+          ) : null}
           <Eyebrow lime icon={<GraduationCap size={12} color={colors.primary} />}>
             Student · {profile.joined}
           </Eyebrow>
@@ -129,7 +136,9 @@ const createStyles = (colors: Colors) => StyleSheet.create({
     alignItems: 'center', justifyContent: 'center',
     borderColor: colors.surface2, borderWidth: 3,
   },
-  name: { fontSize: 19, fontWeight: '700', color: colors.primary, marginTop: 6, letterSpacing: -0.3 },
+  name:      { fontSize: 19, fontWeight: '700', color: colors.primary, marginTop: 6, letterSpacing: -0.3 },
+  phoneRow:  { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  phoneText: { fontSize: 13, color: colors.bodyGreen },
   email: { fontSize: 12, color: colors.bodyGreen },
   statsRow: { flexDirection: 'row', gap: 8 },
   menu: {

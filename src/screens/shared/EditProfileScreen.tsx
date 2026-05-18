@@ -4,7 +4,7 @@ import {
 } from 'react-native';
 import {
   ArrowLeft, Camera, Trash2, Check, AlertCircle, KeyRound,
-  Sun, Moon, Smartphone, Palette,
+  Sun, Moon, Smartphone, Palette, Phone,
 } from 'lucide-react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { ScreenContainer } from '../../components/ScreenContainer';
@@ -42,6 +42,7 @@ export function EditProfileScreen({ role, onBack }: Props) {
   // Seed from real API profile when available; fall back to mock
   const [firstName, setFirstName] = useState(apiProfile?.firstName ?? mockProfile.firstName);
   const [lastName,  setLastName]  = useState(apiProfile?.lastName  ?? mockProfile.lastName);
+  const [phone,     setPhone]     = useState(apiProfile?.phone ?? mockProfile.phone ?? '');
 
   const [currentPwd, setCurrentPwd] = useState('');
   const [newPwd,     setNewPwd]     = useState('');
@@ -102,11 +103,12 @@ export function EditProfileScreen({ role, onBack }: Props) {
     setPwdFieldError(null);
 
     try {
-      // Step 1: Save name via PATCH /me (when apiProfile exists)
+      // Step 1: Save name + phone via PATCH /me (when apiProfile exists)
       if (apiProfile) {
         const result = await updateMyProfile({
           firstName: firstName.trim() || apiProfile.firstName,
           lastName:  lastName.trim()  || apiProfile.lastName,
+          phone:     phone.trim() || null,
         });
         setProfile(result.data);
       } else {
@@ -114,6 +116,7 @@ export function EditProfileScreen({ role, onBack }: Props) {
         update(role, {
           firstName: firstName.trim() || mockProfile.firstName,
           lastName:  lastName.trim()  || mockProfile.lastName,
+          phone:     phone.trim() || undefined,
         });
       }
 
@@ -210,6 +213,21 @@ export function EditProfileScreen({ role, onBack }: Props) {
             <View style={styles.readOnly}>
               <Text style={styles.readOnlyText}>{apiProfile?.email ?? mockProfile.email}</Text>
               <Text style={styles.readOnlyHint}>Email can't be changed.</Text>
+            </View>
+          </View>
+          <View style={styles.phoneRow}>
+            <View style={styles.phoneIco}>
+              <Phone size={16} color={colors.primary} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Input
+                label="Phone number"
+                value={phone}
+                onChangeText={setPhone}
+                placeholder="+94 77 123 4567"
+                keyboardType="phone-pad"
+                hint="Optional — visible on your profile."
+              />
             </View>
           </View>
         </View>
@@ -403,6 +421,13 @@ const createStyles = (colors: Colors) => StyleSheet.create({
   fieldLabel: { fontSize: 12, fontWeight: '700', color: colors.primary },
   row: { flexDirection: 'row', gap: 10 },
 
+  phoneRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 10 },
+  phoneIco: {
+    width: 36, height: 36, borderRadius: 10,
+    backgroundColor: colors.lightGray,
+    alignItems: 'center', justifyContent: 'center',
+    marginBottom: 6,
+  },
   readOnly: {
     paddingHorizontal: 14, paddingVertical: 10,
     backgroundColor: colors.lightGray, borderRadius: 12,

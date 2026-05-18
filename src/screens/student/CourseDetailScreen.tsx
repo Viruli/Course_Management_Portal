@@ -4,6 +4,7 @@ import {
   ArrowLeft, Bookmark, Share2, Star,
   Video, Clock, FileText, Award, Check, CheckCircle, PlayCircle,
   Plus, Play, ChevronDown, ChevronUp, ChevronRight, GraduationCap, BookOpen, Paperclip, TvMinimalPlay,
+  CalendarDays, Lock,
 } from 'lucide-react-native';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { AppBar } from '../../components/AppBar';
@@ -16,7 +17,7 @@ import { LESSON, SAMPLE_BUILDER_COURSE } from '../../data/mock';
 import { toast } from '../../store/uiStore';
 import { getCourseById, ApiCourseDetail } from '../../services/courses';
 import { listLessons, ApiLesson } from '../../services/subjects';
-import { enrollInCourse, listMyEnrollments, ApiEnrollment } from '../../services/studentEnrollments';
+import { listMyEnrollments, ApiEnrollment } from '../../services/studentEnrollments';
 import { ApiError } from '../../services/api';
 import type { Colors } from '../../theme/colors';
 import { useColors, useThemedStyles } from '../../theme/useThemedStyles';
@@ -25,6 +26,7 @@ import type { Course, BuilderSemester, BuilderLesson } from '../../data/types';
 interface Props {
   courseId?: string;
   course?: Course;
+  batch?: string;        // e.g. "June 2026 Batch" — shown when student is enrolled
   onBack: () => void;
   onPlay: () => void;
   onEnrol: () => void;
@@ -32,14 +34,13 @@ interface Props {
   isEnrolled?: boolean;  // true = opened from an enrolled/in-progress bucket
 }
 
-export function CourseDetailScreen({ courseId, course, onBack, onPlay, onEnrol, onSubject, isEnrolled }: Props) {
+export function CourseDetailScreen({ courseId, course, batch, onBack, onPlay, onEnrol, onSubject, isEnrolled }: Props) {
   const colors = useColors();
   const styles = useThemedStyles(createStyles);
   const [tab,        setTab]        = useState('overview');
   const [bookmarked, setBookmarked] = useState(false);
   const [apiCourse,  setApiCourse]  = useState<ApiCourseDetail | null>(null);
   const [enrolment,  setEnrolment]  = useState<ApiEnrollment | null>(null);
-  const [enrolling,  setEnrolling]  = useState(false);
   const [lessonsMap, setLessonsMap] = useState<Record<string, ApiLesson[]>>({});
 
   // Fetch course detail + per-subject lessons
@@ -91,37 +92,6 @@ export function CourseDetailScreen({ courseId, course, onBack, onPlay, onEnrol, 
   // enrolled = API says approved, OR has mock progress, OR opened from enrolled bucket
   const enrolled    = enrolment?.state === 'approved' || hasProgress || !!isEnrolled;
 
-  const handleEnrol = async () => {
-    if (!courseId || enrolling) return;
-    setEnrolling(true);
-    try {
-      const result = await enrollInCourse(courseId);
-      setEnrolment(result.data);
-      onEnrol();
-    } catch (err) {
-      if (err instanceof ApiError) {
-        if (err.code === 'ENROLLMENT_PENDING' || err.code === 'ALREADY_ENROLLED') {
-          listMyEnrollments().then((r) => {
-            const match = r.data.items.find((e) => e.courseId === courseId);
-            if (match) setEnrolment(match);
-          }).catch(() => {});
-        } else if (err.code === 'COOLOFF_ACTIVE') {
-          toast.error('You must wait before re-enrolling after a rejection.');
-        } else if (err.code === 'COURSE_NOT_FOUND') {
-          toast.error('This course is not currently open for enrolment.');
-        } else if (err.code === 'NETWORK_ERROR' || err.code === 'TIMEOUT') {
-          toast.error("Couldn't reach the server. Check your connection.");
-        } else {
-          toast.error(err.message);
-        }
-      } else {
-        toast.error('Something went wrong. Please try again.');
-      }
-    } finally {
-      setEnrolling(false);
-    }
-  };
-
   const handleBookmark = () => {
     setBookmarked((b) => {
       const next = !b;
@@ -168,6 +138,14 @@ export function CourseDetailScreen({ courseId, course, onBack, onPlay, onEnrol, 
             <View style={styles.dotSep} />
             <Text style={styles.metaT}>{course?.lessons ?? (apiCourse?.semesters?.length ?? 0)} {course ? 'lessons' : 'semesters'}</Text>
           </View>
+
+          {/* Batch label — only shown when student is enrolled in a specific batch */}
+          {batch ? (
+            <View style={styles.batchRow}>
+              <CalendarDays size={13} color={colors.primary} />
+              <Text style={styles.batchText}>{batch}</Text>
+            </View>
+          ) : null}
         </View>
 
         <View style={styles.tabsWrap}>
@@ -175,7 +153,6 @@ export function CourseDetailScreen({ courseId, course, onBack, onPlay, onEnrol, 
             items={[
               { id: 'overview',   label: 'Overview' },
               { id: 'curriculum', label: 'Curriculum', count: totalLessons },
-              { id: 'reviews',    label: 'Reviews' },
             ]}
             active={tab}
             onChange={setTab}
@@ -233,42 +210,6 @@ export function CourseDetailScreen({ courseId, course, onBack, onPlay, onEnrol, 
             />
           )}
 
-          {tab === 'reviews' && (
-            <View style={{ gap: 14 }}>
-              <View style={styles.reviewHead}>
-                <View style={{ alignItems: 'center', paddingRight: 8 }}>
-                  <Text style={styles.bigRating}>{course?.rating ?? '—'}</Text>
-                  <Text style={styles.stars}>★★★★★</Text>
-                  <Text style={styles.reviewsCount}>{Math.round((course?.students ?? 0) * 0.42)} reviews</Text>
-                </View>
-                <View style={{ flex: 1, gap: 4 }}>
-                  {[5, 4, 3, 2, 1].map((s, i) => (
-                    <View key={s} style={styles.barRow}>
-                      <Text style={styles.barLabel}>{s}</Text>
-                      <View style={styles.barTrack}>
-                        <View style={[styles.barFill, { width: `${[82, 14, 3, 1, 0.4][i]}%` }]} />
-                      </View>
-                    </View>
-                  ))}
-                </View>
-              </View>
-              {[
-                { name: 'Imal de Silva',  when: '3 d ago', stars: 5, text: 'Lessons are short, focused, and easy to follow. The study material really cements the concepts.' },
-                { name: 'Tharushi J.',    when: '1 w ago', stars: 5, text: "Best Bible School content I've found. Re-watched the foundations lesson three times." },
-              ].map(r => (
-                <View key={r.name} style={styles.reviewCard}>
-                  <View style={styles.reviewHeadRow}>
-                    <Avatar size={32} name={r.name} variant="dark" />
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.reviewName}>{r.name}</Text>
-                      <Text style={styles.reviewSub}>{r.when} · <Text style={{ color: colors.warning }}>{'★'.repeat(r.stars)}</Text></Text>
-                    </View>
-                  </View>
-                  <Text style={styles.reviewBody}>{r.text}</Text>
-                </View>
-              ))}
-            </View>
-          )}
         </View>
       </ScrollView>
 
@@ -297,15 +238,31 @@ export function CourseDetailScreen({ courseId, course, onBack, onPlay, onEnrol, 
           <Button
             size="lg"
             leftIcon={<Plus size={16} color={colors.white} />}
-            disabled={enrolling}
-            onPress={handleEnrol}
+            onPress={onEnrol}
           >
-            {enrolling ? 'Requesting…' : 'Request enrol'}
+            Request enrol
           </Button>
         )}
       </View>
     </ScreenContainer>
   );
+}
+
+// ── Semester date-gate helpers ────────────────────────────────────────────────
+type SemesterStatus = 'active' | 'upcoming' | 'disabled';
+
+function getSemesterStatus(sem: any): SemesterStatus {
+  const now      = new Date();
+  const openDate = sem.openDate ? new Date(sem.openDate) : null;
+  const endDate  = sem.endDate  ? new Date(sem.endDate)  : null;
+  if (endDate) { endDate.setHours(23, 59, 59, 999); }
+  if (openDate && now < openDate) return 'upcoming';
+  if (endDate  && now > endDate)  return 'disabled';
+  return 'active';
+}
+
+function fmtSemDate(iso: string): string {
+  return new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
 function CurriculumTree({
@@ -318,39 +275,66 @@ function CurriculumTree({
 }) {
   const colors = useColors();
   const styles = useThemedStyles(createStyles);
+
+  // Open the first active semester by default (skip locked ones)
   const [open, setOpen] = useState<Record<string, boolean>>(() => {
     const init: Record<string, boolean> = {};
-    if (semesters[0]) init[semesters[0].id] = true;
+    const firstActive = semesters.find((s) => getSemesterStatus(s) === 'active');
+    if (firstActive) init[firstActive.id] = true;
+    else if (semesters[0]) init[semesters[0].id] = true;
     return init;
   });
 
   return (
     <View style={{ gap: 10 }}>
       {semesters.map((sem, i) => {
-        const isOpen       = !!open[sem.id];
+        const semStatus    = getSemesterStatus(sem);
+        const isLocked     = semStatus !== 'active';
+        const isOpen       = !isLocked && !!open[sem.id];
         const subjects     = (sem as any).subjects ?? [];
         const subjectCount = subjects.length;
         const lessonCount  = subjects.reduce((n: number, s: any) => {
           const fetched = lessonsMap[s.id];
           return n + (fetched !== undefined ? fetched.length : (s.lessons?.length ?? 0));
         }, 0);
+        const semTitle     = (sem as any).title ?? (sem as any).name ?? '';
 
         return (
-          <View key={sem.id} style={styles.curSemester}>
+          <View
+            key={sem.id}
+            style={[styles.curSemester, isLocked && styles.curSemesterLocked]}
+          >
             <Pressable
-              onPress={() => setOpen((p) => ({ ...p, [sem.id]: !isOpen }))}
+              onPress={() => !isLocked && setOpen((p) => ({ ...p, [sem.id]: !isOpen }))}
               style={styles.curSemHead}
+              disabled={isLocked}
             >
-              <View style={styles.curSemIco}>
-                <GraduationCap size={16} color={colors.accent} />
+              <View style={[styles.curSemIco, isLocked && styles.curSemIcoLocked]}>
+                {isLocked
+                  ? <Lock size={14} color={isLocked ? colors.muted : colors.accent} />
+                  : <GraduationCap size={16} color={colors.accent} />}
               </View>
               <View style={{ flex: 1 }}>
-                <Text style={styles.curSemName}>{(sem as any).title ?? (sem as any).name}</Text>
-                <Text style={styles.curSemMeta}>
-                  {subjectCount} subject{subjectCount === 1 ? '' : 's'} · {lessonCount} lesson{lessonCount === 1 ? '' : 's'}
+                <Text style={[styles.curSemName, isLocked && styles.curSemNameLocked]}>
+                  {semTitle}
                 </Text>
+                {semStatus === 'upcoming' && (sem as any).openDate ? (
+                  <Text style={styles.curSemDateNote}>
+                    Opens {fmtSemDate((sem as any).openDate)}
+                  </Text>
+                ) : semStatus === 'disabled' && (sem as any).endDate ? (
+                  <Text style={styles.curSemDateNote}>
+                    Closed after {fmtSemDate((sem as any).endDate)}
+                  </Text>
+                ) : (
+                  <Text style={[styles.curSemMeta, isLocked && styles.curSemMetaLocked]}>
+                    {subjectCount} subject{subjectCount === 1 ? '' : 's'} · {lessonCount} lesson{lessonCount === 1 ? '' : 's'}
+                  </Text>
+                )}
               </View>
-              {isOpen ? <ChevronUp size={18} color={colors.white} /> : <ChevronDown size={18} color={colors.white} />}
+              {isLocked ? null : isOpen
+                ? <ChevronUp   size={18} color={colors.white} />
+                : <ChevronDown size={18} color={colors.white} />}
             </Pressable>
 
             {isOpen && (
@@ -361,7 +345,7 @@ function CurriculumTree({
                     <View key={sub.id} style={styles.curSubject}>
                       <Pressable
                         style={styles.curSubjectHead}
-                        onPress={onSubject ? () => onSubject(sub, (sem as any).title ?? '') : undefined}
+                        onPress={onSubject ? () => onSubject(sub, semTitle) : undefined}
                       >
                         <View style={styles.curSubjectIco}>
                           <BookOpen size={13} color={colors.primary} />
@@ -439,6 +423,8 @@ const createStyles = (colors: Colors) => StyleSheet.create({
   metaB:          { fontSize: 11, fontWeight: '700', color: colors.primary },
   metaT:          { fontSize: 11, fontWeight: '500', color: colors.bodyGreen },
   dotSep:         { width: 3, height: 3, borderRadius: 2, backgroundColor: colors.muted, marginHorizontal: 2 },
+  batchRow:       { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 10, alignSelf: 'flex-start', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 9999, backgroundColor: 'rgba(188,233,85,0.20)' },
+  batchText:      { fontSize: 12, fontWeight: '700', color: colors.primary },
   tabsWrap:       { paddingHorizontal: 16, marginTop: 20 },
   tabContent:     { padding: 16, gap: 14 },
   desc:           { fontSize: 14, color: colors.bodyGreen, lineHeight: 20 },
@@ -451,11 +437,16 @@ const createStyles = (colors: Colors) => StyleSheet.create({
   cardTitle:      { fontSize: 14, fontWeight: '700', color: colors.primary },
   learnRow:       { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
   learnText:      { flex: 1, fontSize: 13, color: colors.bodyGreen, lineHeight: 18 },
-  curSemester:    { backgroundColor: colors.brand, borderRadius: 14, overflow: 'hidden' },
-  curSemHead:     { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12 },
-  curSemIco:      { width: 32, height: 32, borderRadius: 9, backgroundColor: 'rgba(188,233,85,0.16)', alignItems: 'center', justifyContent: 'center' },
-  curSemName:     { color: colors.white, fontSize: 14, fontWeight: '700', letterSpacing: -0.2 },
-  curSemMeta:     { color: 'rgba(255,255,255,0.55)', fontSize: 11, marginTop: 2 },
+  curSemester:        { backgroundColor: colors.brand, borderRadius: 14, overflow: 'hidden' },
+  curSemesterLocked:  { backgroundColor: colors.lightGray },
+  curSemHead:         { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12 },
+  curSemIco:          { width: 32, height: 32, borderRadius: 9, backgroundColor: 'rgba(188,233,85,0.16)', alignItems: 'center', justifyContent: 'center' },
+  curSemIcoLocked:    { backgroundColor: colors.stroke },
+  curSemName:         { color: colors.white, fontSize: 14, fontWeight: '700', letterSpacing: -0.2 },
+  curSemNameLocked:   { color: colors.muted },
+  curSemMeta:         { color: 'rgba(255,255,255,0.55)', fontSize: 11, marginTop: 2 },
+  curSemMetaLocked:   { color: colors.muted },
+  curSemDateNote:     { fontSize: 11, color: colors.muted, marginTop: 2, fontStyle: 'italic' },
   curSemBody:     { paddingHorizontal: 8, paddingBottom: 8, gap: 8 },
   curSubject:     { backgroundColor: colors.surface, borderRadius: 12, padding: 8, gap: 6 },
   curSubjectHead: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 4, paddingTop: 4 },
@@ -469,19 +460,6 @@ const createStyles = (colors: Colors) => StyleSheet.create({
   curLessonMeta:  { flexDirection: 'row', gap: 4, marginTop: 4 },
   metaChip:       { flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 9999, backgroundColor: colors.surface },
   metaChipText:   { fontSize: 9, fontWeight: '700', color: colors.bodyGreen },
-  reviewHead:     { flexDirection: 'row', alignItems: 'center', gap: 16, padding: 14, backgroundColor: colors.surface, borderColor: colors.stroke, borderWidth: 1, borderRadius: 14 },
-  bigRating:      { fontSize: 36, fontWeight: '700', color: colors.primary, letterSpacing: -1, lineHeight: 38 },
-  stars:          { fontSize: 12, color: colors.warning, letterSpacing: 2, marginTop: 4 },
-  reviewsCount:   { fontSize: 11, color: colors.bodyGreen, marginTop: 2 },
-  barRow:         { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  barLabel:       { fontSize: 11, color: colors.bodyGreen, width: 10 },
-  barTrack:       { flex: 1, height: 4, backgroundColor: colors.stroke, borderRadius: 4, overflow: 'hidden' },
-  barFill:        { height: '100%', backgroundColor: colors.accent },
-  reviewCard:     { padding: 14, backgroundColor: colors.surface, borderColor: colors.stroke, borderWidth: 1, borderRadius: 14, gap: 8 },
-  reviewHeadRow:  { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  reviewName:     { fontSize: 13, fontWeight: '700', color: colors.primary },
-  reviewSub:      { fontSize: 11, color: colors.muted },
-  reviewBody:     { fontSize: 13, color: colors.bodyGreen, lineHeight: 18 },
   stickyBar: {
     position: 'absolute', left: 0, right: 0, bottom: 0,
     paddingHorizontal: 16, paddingTop: 12, paddingBottom: 24,

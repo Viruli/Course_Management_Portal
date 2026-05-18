@@ -16,6 +16,7 @@ export interface ApiUserProfile {
   status:          ApiUserStatus;
   firstName:       string;
   lastName:        string;
+  phone?:          string | null;
   profilePhotoUrl: string | null;
   createdAt:       string;
   updatedAt:       string;

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import {
-  Pencil, Bell, Shield, LifeBuoy, ChevronRight, LogOut, Users,
+  Pencil, Bell, Shield, LifeBuoy, ChevronRight, LogOut, Users, Phone,
 } from 'lucide-react-native';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { AppBar } from '../../components/AppBar';
@@ -32,6 +32,7 @@ export function MemberProfileScreen({ onBell, onEditProfile }: Props) {
     ? `${apiProfile.firstName} ${apiProfile.lastName}`.trim()
     : fullName(mockProfile);
   const displayEmail    = apiProfile?.email ?? mockProfile.email;
+  const displayPhone    = apiProfile?.phone ?? mockProfile.phone ?? null;
   const displayPhotoUri = apiProfile?.profilePhotoUrl ?? mockProfile.photoUri;
 
   const unread = useNotificationsStore((s) => s.byAudience.student.filter((n) => !n.read).length);
@@ -84,6 +85,12 @@ export function MemberProfileScreen({ onBell, onEditProfile }: Props) {
           </View>
           <Text style={styles.name}>{displayName}</Text>
           <Text style={styles.email}>{displayEmail}</Text>
+          {displayPhone ? (
+            <View style={styles.phoneRow}>
+              <Phone size={12} color={colors.bodyGreen} />
+              <Text style={styles.phoneText}>{displayPhone}</Text>
+            </View>
+          ) : null}
           <Eyebrow lime icon={<Users size={12} color={colors.primary} />}>
             {roleLabel}
           </Eyebrow>
@@ -128,6 +135,8 @@ const createStyles = (colors: Colors) => StyleSheet.create({
   body:        { padding: 16, gap: 16, paddingBottom: 100 },
   profileHead: { alignItems: 'center', gap: 6, paddingTop: 8 },
   avatarWrap:  { position: 'relative' },
+  phoneRow:    { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  phoneText:   { fontSize: 13, color: colors.bodyGreen },
   editBadge: {
     position: 'absolute', bottom: 0, right: 0,
     width: 28, height: 28, borderRadius: 14,
