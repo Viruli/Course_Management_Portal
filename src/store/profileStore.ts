@@ -5,16 +5,17 @@ export type ProfileRole = 'student' | 'admin' | 'super';
 
 export interface ProfileData {
   firstName: string;
-  lastName: string;
-  email: string;
+  lastName:  string;
+  email:     string;
+  phone?:    string;     // optional — added via edit profile post-registration
   photoUri?: string;     // local file:// URI selected by user
-  joined: string;        // human-readable join date
+  joined:    string;     // human-readable join date
   // Student-only stats
   enrolled?: number;
-  hours?: number;
-  streak?: number;
+  hours?:    number;
+  streak?:   number;
   // Admin/Super title
-  title?: string;
+  title?:    string;
 }
 
 interface State {

@@ -4,6 +4,7 @@ import type { ApiUserProfile } from './auth';
 export interface UpdateProfilePayload {
   firstName?: string;
   lastName?:  string;
+  phone?:     string | null;
   // profilePhotoUrl deferred — requires cloud storage upload first
 }
 
