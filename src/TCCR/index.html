@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>TCCR — Mobile app · High-fidelity prototype</title>
+  <link rel="stylesheet" href="styles.css" />
+  <style>
+    /* Tiny banner with project info, anchored above the canvas */
+    .top-banner {
+      position: fixed; top: 16px; left: 16px; z-index: 50;
+      display: flex; align-items: center; gap: 10px;
+      padding: 10px 14px 10px 10px;
+      background: var(--color-primary);
+      color: #fff;
+      border-radius: 9999px;
+      box-shadow: var(--shadow-md);
+      pointer-events: none;
+      max-width: calc(100vw - 32px);
+    }
+    .top-banner .live-link {
+      pointer-events: auto;
+      margin-left: 8px;
+      padding: 6px 12px 6px 10px;
+      background: var(--color-accent);
+      color: var(--color-primary);
+      border-radius: 9999px;
+      font-family: var(--font-body);
+      font-weight: 700;
+      font-size: 12px;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .top-banner .live-link:hover { background: var(--color-accent-hover); }
+    .top-banner h1 {
+      font-family: var(--font-heading);
+      font-weight: 700;
+      font-size: 14px;
+      color: #fff;
+      margin: 0;
+      letter-spacing: -0.01em;
+    }
+    .top-banner .sub {
+      font-family: var(--font-body);
+      font-size: 11px;
+      color: rgba(255,255,255,0.7);
+      margin-left: 4px;
+      letter-spacing: 0.02em;
+    }
+    @media (max-width: 720px) {
+      .top-banner .sub { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="top-banner">
+    <span class="tccr-mark"></span>
+    <h1>TCCR · mobile app</h1>
+    <span class="sub">High-fidelity prototype · 35 screens · 6 roles</span>
+    <a class="live-link" href="prototype.html">▶ Live prototype</a>
+  </div>
+  <div id="root"></div>
+
+  <!-- React + Babel -->
+  <script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+  <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+  <script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+
+  <!-- App scripts -->
+  <script type="text/babel" src="icons.jsx"></script>
+  <script type="text/babel" src="shell.jsx"></script>
+  <script type="text/babel" src="screens-auth.jsx"></script>
+  <script type="text/babel" src="screens-member.jsx"></script>
+  <script type="text/babel" src="screens-student.jsx"></script>
+  <script type="text/babel" src="screens-leader.jsx"></script>
+  <script type="text/babel" src="screens-admin.jsx"></script>
+  <script type="text/babel" src="screens-profile.jsx"></script>
+  <script type="text/babel" src="design-canvas.jsx"></script>
+  <script type="text/babel" src="app.jsx"></script>
+</body>
+</html>
