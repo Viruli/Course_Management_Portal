@@ -5,9 +5,19 @@ argument-hint: Short feature description (paragraph or sentence)
 allowed-tools: Read, Write, Glob, Bash
 ---
 
-# Feature Spec Creator (CMP Mobile)
+# Feature Spec Creator (TCCR Mobile)
 
-Generates a per-feature spec markdown file and creates a fresh git branch for the work. Designed for the CMP React Native / Expo frontend.
+Generates a per-feature spec markdown file and creates a fresh git branch for the work.
+All feature branches are created from — and must be merged back into — the **`development`** branch.
+Only after QA passes on `development` is it merged into `main`.
+
+## Branch hierarchy
+
+```
+main           ← production-ready; never commit features directly here
+  └── development  ← integration branch; all feature work lands here first
+        └── feat/<slug>  ← one branch per feature, created here by this command
+```
 
 ## Workflow
 
@@ -38,7 +48,7 @@ Before creating anything, show the user:
 
 ```
 About to create:
-  Branch: feat/<slug>
+  Branch: feat/<slug>  (from development)
   Spec:   .claude/_specs/NNN-<slug>.md
   Title:  <Title>
 
@@ -47,16 +57,22 @@ Proceed? (y/n)
 
 Wait for confirmation.
 
-### 4. Create Branch
+### 4. Create Branch from `development`
+Switch to `development`, pull the latest, then create the feature branch:
+
 ```bash
+git fetch origin development
+git switch development
+git pull origin development
 git switch -c feat/<slug>
 ```
+
 If the branch already exists locally, append `-2`, `-3`, … until unique.
 
 ### 5. Load Context
 Read for context before writing the spec:
 - `CLAUDE.md` — project conventions
-- `.claude/Blueprint/blueprint_mobile.md` — target architecture
+- `.claude/Blueprint/TCCR_System_Blueprint.md` — target architecture (v2)
 - `.claude/_specs/template.md` — spec template
 - API reference section relevant to the feature (if the user pasted it earlier in the conversation, use that; otherwise leave the API Contract section as a TODO)
 
@@ -73,19 +89,23 @@ Use `.claude/_specs/template.md` verbatim and fill in only the sections you can 
 ```
 ✅ Feature spec created.
 
-Branch:  feat/<slug>     (switched)
+Branch:  feat/<slug>     (switched, based on development)
 Spec:    .claude/_specs/NNN-<slug>.md
 Title:   <Title>
 
 📚 Context loaded:
   - CLAUDE.md
-  - .claude/Blueprint/blueprint_mobile.md
+  - .claude/Blueprint/TCCR_System_Blueprint.md
   - <other refs>
 
 Next:
   1. Open the spec, fill the _TODO_ sections.
   2. git add .claude/_specs/NNN-<slug>.md
   3. git commit -m "docs(spec): add <slug>"
+
+When work is complete:
+  - Merge feat/<slug> → development  (never directly into main)
+  - After QA on development passes, development → main is merged by the team lead.
 ```
 
 Do **not** auto-commit the new spec file.
@@ -96,6 +116,7 @@ Do **not** auto-commit the new spec file.
 |-------|--------|
 | Dirty working dir | Stop, show summary, ask user to commit/stash |
 | Paragraph too vague | Ask one clarifying question (goal? user? endpoint?) |
+| `development` branch missing locally | Run `git fetch origin development && git switch development` to restore it |
 | Branch already exists | Append `-2`, `-3`, … |
 | `.claude/_specs/template.md` missing | Stop, tell the user the template is missing |
 | User answers `n` to confirmation | Abort cleanly, no changes made |
@@ -104,33 +125,37 @@ Do **not** auto-commit the new spec file.
 
 Input:
 ```
-/feature-spec Wire the sign-in screen to POST /auth/login via Firebase and store the ID token so the user lands on their role's tab stack after a successful login.
+/feature-spec Wire the cell report form to POST /api/v1/cells/{id}/cell-reports and persist the draft locally when offline.
 ```
 
 Output:
 ```
 About to create:
-  Branch: feat/auth-signin
-  Spec:   .claude/_specs/002-auth-signin.md
-  Title:  Sign In With Firebase Auth
+  Branch: feat/cell-report-submit  (from development)
+  Spec:   .claude/_specs/008-cell-report-submit.md
+  Title:  Cell Report Form Submission
 
 Proceed? (y/n)
 
 [after y]
 
 ✅ Feature spec created.
-Branch:  feat/auth-signin     (switched)
-Spec:    .claude/_specs/002-auth-signin.md
+Branch:  feat/cell-report-submit     (switched, based on development)
+Spec:    .claude/_specs/008-cell-report-submit.md
 📚 Context loaded:
   - CLAUDE.md
-  - .claude/Blueprint/blueprint_mobile.md
-  - API Reference §2 (Auth)
+  - .claude/Blueprint/TCCR_System_Blueprint.md
+  - API Reference §10 (Cell Reports)
 
 Next:
   1. Open the spec, fill the _TODO_ sections.
-  2. git add .claude/_specs/002-auth-signin.md
-  3. git commit -m "docs(spec): add auth-signin"
+  2. git add .claude/_specs/008-cell-report-submit.md
+  3. git commit -m "docs(spec): add cell-report-submit"
+
+When work is complete:
+  - Merge feat/cell-report-submit → development
+  - After QA on development passes, development → main is merged by the team lead.
 ```
 
 ---
-v1.0.0
+v2.0.0
