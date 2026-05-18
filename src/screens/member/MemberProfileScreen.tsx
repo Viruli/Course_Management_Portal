@@ -9,6 +9,7 @@ import { IconBtn } from '../../components/IconBtn';
 import { Avatar } from '../../components/Avatar';
 import { Button } from '../../components/Button';
 import { Eyebrow } from '../../components/Eyebrow';
+import { useAppStore } from '../../store/appStore';
 import { useProfileStore, fullName } from '../../store/profileStore';
 import { useNotificationsStore } from '../../store/notificationsStore';
 import { performLogout } from '../../services/auth';
@@ -35,6 +36,12 @@ export function MemberProfileScreen({ onBell, onEditProfile }: Props) {
 
   const unread = useNotificationsStore((s) => s.byAudience.student.filter((n) => !n.read).length);
   const [signingOut, setSigningOut] = useState(false);
+
+  const role = useAppStore((s) => s.role);
+  const roleLabel =
+    role === 'g12'    ? 'G12 Leader | TCCR' :
+    role === 'leader' ? 'Leader | TCCR'     :
+                        'Member · TCCR';
 
   const handleSignOut = async () => {
     if (signingOut) return;
@@ -78,7 +85,7 @@ export function MemberProfileScreen({ onBell, onEditProfile }: Props) {
           <Text style={styles.name}>{displayName}</Text>
           <Text style={styles.email}>{displayEmail}</Text>
           <Eyebrow lime icon={<Users size={12} color={colors.primary} />}>
-            Member · TCCR
+            {roleLabel}
           </Eyebrow>
         </View>
 
