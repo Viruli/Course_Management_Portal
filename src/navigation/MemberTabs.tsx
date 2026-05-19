@@ -90,8 +90,11 @@ export function MemberTabs() {
     <Stack.Navigator screenOptions={{ headerShown: false, animation: 'slide_from_right' }}>
       <Stack.Screen name="MemberMain" component={MemberMain} />
       <Stack.Screen name="CellDetail">
-        {({ navigation }) => (
-          <MemberCellDetailScreen onBack={() => navigation.goBack()} />
+        {({ navigation, route }) => (
+          <MemberCellDetailScreen
+            cellId={(route.params as any)?.cellId}
+            onBack={() => navigation.goBack()}
+          />
         )}
       </Stack.Screen>
       <Stack.Screen name="RequestPending">

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { ArrowLeft, Calendar as CalendarIco, Check, Plus, X } from 'lucide-react-native';
 import { ScreenContainer } from '../../components/ScreenContainer';
@@ -7,6 +7,9 @@ import { Avatar } from '../../components/Avatar';
 import { Button } from '../../components/Button';
 import { IconBtn } from '../../components/IconBtn';
 import { SectionHeader } from '../../components/SectionHeader';
+import { createCell, CellType } from '../../services/cellGroups';
+import { ApiError } from '../../services/api';
+import { toast } from '../../store/uiStore';
 import type { Colors } from '../../theme/colors';
 import { useColors, useThemedStyles } from '../../theme/useThemedStyles';
 
@@ -16,16 +19,27 @@ interface Props {
   onCreate: () => void;
 }
 
-const MEMBERS = [
-  { initials: 'TJ', name: 'Tharushi Jayawardena', sub: 'TCCR member',           guest: false },
-  { initials: 'SK', name: 'Sithuru Kawinda',       sub: 'TCCR member',           guest: false },
-  { initials: 'AN', name: 'Anjali Silva',          sub: 'TCCR member',           guest: false },
-  { initials: 'MR', name: 'Maya R.',                sub: 'Guest · not on TCCR yet', guest: true  },
-];
-
 export function LeaderCreateCellScreen({ onBack, onAddMembers, onCreate }: Props) {
   const colors = useColors();
   const styles = useThemedStyles(createStyles);
+
+  const [cellName, setCellName] = useState('');
+  const [saving,   setSaving]   = useState(false);
+
+  const handleCreate = async () => {
+    if (!cellName.trim()) { toast.error('Cell name is required.'); return; }
+    setSaving(true);
+    try {
+      await createCell({ name: cellName.trim(), type: 'care' as CellType, area: '' });
+      toast.success('Cell created.');
+      onCreate();
+    } catch (err) {
+      if (err instanceof ApiError) toast.error(err.message);
+      else toast.error('Failed to create cell. Please try again.');
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
     <ScreenContainer edges={['top']} bg={colors.pageBg}>
@@ -38,10 +52,12 @@ export function LeaderCreateCellScreen({ onBack, onAddMembers, onCreate }: Props
         <Field label="Cell name">
           <View style={styles.inputWrap}>
             <TextInput
-              defaultValue="Care Cell — Mt Lavinia"
+              value={cellName}
+              onChangeText={setCellName}
               placeholder="e.g. Care Cell — Mt Lavinia"
               placeholderTextColor={colors.muted}
               style={styles.input}
+              autoFocus
             />
           </View>
         </Field>
@@ -54,24 +70,8 @@ export function LeaderCreateCellScreen({ onBack, onAddMembers, onCreate }: Props
         </Field>
 
         <View style={styles.sectionHead}>
-          <SectionHeader title={`Members (${MEMBERS.length})`} actionLabel="Add" onAction={onAddMembers} />
+          <SectionHeader title="Members (0)" actionLabel="Add" onAction={onAddMembers} />
         </View>
-
-        {MEMBERS.map((m) => (
-          <View
-            key={m.initials + m.name}
-            style={[styles.memberRow, m.guest && styles.memberRowGuest]}
-          >
-            <Avatar size={28} name={m.name} variant={m.guest ? 'default' : 'lime'} />
-            <View style={styles.grow}>
-              <Text style={styles.memberName}>{m.name}</Text>
-              <Text style={styles.muted}>{m.sub}</Text>
-            </View>
-            <Pressable style={styles.xBtn}>
-              <X size={13} color={colors.bodyGreen} strokeWidth={2.5} />
-            </Pressable>
-          </View>
-        ))}
 
         <Pressable style={styles.addAnother} onPress={onAddMembers}>
           <Plus size={14} color={colors.bodyGreen} />
@@ -81,8 +81,8 @@ export function LeaderCreateCellScreen({ onBack, onAddMembers, onCreate }: Props
 
       <View style={styles.footer}>
         <Button variant="secondary" style={{ flex: 1 }} onPress={onBack}>Cancel</Button>
-        <Button variant="primary" style={{ flex: 1 }} leftIcon={<Check size={16} color={colors.white} />} onPress={onCreate}>
-          Create Cell
+        <Button variant="primary" style={{ flex: 1 }} leftIcon={<Check size={16} color={colors.white} />} disabled={saving} onPress={handleCreate}>
+          {saving ? 'Creating…' : 'Create Cell'}
         </Button>
       </View>
     </ScreenContainer>

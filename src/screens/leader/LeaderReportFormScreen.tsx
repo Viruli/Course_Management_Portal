@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import {
   ArrowLeft,
   Calendar as CalendarIco,
@@ -17,10 +17,16 @@ import { AppBar } from '../../components/AppBar';
 import { Avatar } from '../../components/Avatar';
 import { Button } from '../../components/Button';
 import { IconBtn } from '../../components/IconBtn';
+import { getCellMembers, ApiCellMember } from '../../services/cellGroups';
+import { submitCellReport } from '../../services/cellReports';
+import { saveCellReportDraft, loadCellReportDraft, clearCellReportDraft } from '../../services/draftStore';
+import { ApiError } from '../../services/api';
+import { toast } from '../../store/uiStore';
 import type { Colors } from '../../theme/colors';
 import { useColors, useThemedStyles } from '../../theme/useThemedStyles';
 
 interface Props {
+  cellId?: string;
   onBack: () => void;
   onSubmit: () => void;
 }
@@ -64,21 +70,115 @@ function ChoiceGroup<T extends string>({ value, options, onChange, columns = 2 }
   );
 }
 
-const PARTICIPANTS_INIT = ['Tharushi Jayawardena', 'Sithuru Kawinda', 'Ruwan Perera', 'Maya R. (visitor)'];
-const ABSENT_INIT = ['Anjali Silva'];
-const VISITORS_INIT = ['Maya Rodrigo', 'Pradeep De Silva'];
-
-export function LeaderReportFormScreen({ onBack, onSubmit }: Props) {
+export function LeaderReportFormScreen({ cellId, onBack, onSubmit }: Props) {
   const colors = useColors();
   const styles = useThemedStyles(createStyles);
-  const [met, setMet] = useState<'Yes' | 'No'>('Yes');
-  const [present, setPresent] = useState<'Yes' | 'No'>('Yes');
-  const [where, setWhere] = useState("Pastor Roshan's home, Mt Lavinia");
-  const [language, setLanguage] = useState<'English' | 'සිංහල' | 'தமிழ்'>('English');
-  const [cellType, setCellType] = useState<'G12' | 'Care' | 'Children' | 'Outreach'>('Care');
+
+  // Form state
+  const [met,          setMet]          = useState<'Yes' | 'No'>('Yes');
+  const [present,      setPresent]      = useState<'Yes' | 'No'>('Yes');
+  const [where,        setWhere]        = useState("Pastor Roshan's home, Mt Lavinia");
+  const [language,     setLanguage]     = useState<'English' | 'සිංහල' | 'தமிழ்'>('English');
+  const [cellType,     setCellType]     = useState<'G12' | 'Care' | 'Children' | 'Outreach'>('Care');
   const [satisfaction, setSatisfaction] = useState(8);
-  const [visitor, setVisitor] = useState('');
-  const [visitors, setVisitors] = useState(VISITORS_INIT);
+  const [visitor,      setVisitor]      = useState('');
+  const [visitors,     setVisitors]     = useState<string[]>([]);
+
+  // Attendance loaded from API
+  const [participants, setParticipants] = useState<string[]>([]);
+  const [absent,       setAbsent]       = useState<string[]>([]);
+
+  // Submit state
+  const [submitting,        setSubmitting]        = useState(false);
+  const [showDuplicateModal, setShowDuplicateModal] = useState(false);
+  const [draftBanner,       setDraftBanner]       = useState(false);
+
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Load cell members from API to pre-populate attendance
+  useEffect(() => {
+    if (!cellId) return;
+    getCellMembers(cellId).then((r) => {
+      const names = r.data.items.map((m: ApiCellMember) => m.displayName);
+      setParticipants(names);
+    }).catch(() => {}); // silent fail — form still usable
+  }, [cellId]);
+
+  // Restore draft on mount
+  useEffect(() => {
+    if (!cellId) return;
+    loadCellReportDraft(cellId).then((draft) => {
+      if (!draft) return;
+      const d = draft as any;
+      if (d.met)          setMet(d.met);
+      if (d.where)        setWhere(d.where);
+      if (d.language)     setLanguage(d.language);
+      if (d.cellType)     setCellType(d.cellType);
+      if (d.satisfaction) setSatisfaction(d.satisfaction);
+      if (d.visitors)     setVisitors(d.visitors);
+      setDraftBanner(true);
+    }).catch(() => {});
+  }, [cellId]);
+
+  // Debounced draft save
+  const saveDraft = () => {
+    if (!cellId) return;
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    debounceRef.current = setTimeout(() => {
+      saveCellReportDraft(cellId, { met, where, language, cellType, satisfaction, visitors }).catch(() => {});
+    }, 2000);
+  };
+
+  // idempotency key generated once per form session; a new key forces re-submit
+  // when the user confirms overriding a DUPLICATE_REPORT
+  const idempotencyKey = useRef(`${Date.now()}-${Math.random().toString(36).slice(2, 9)}`);
+
+  const handleSubmitReport = async (overrideDuplicate = false) => {
+    if (!cellId) { toast.error('No cell selected.'); return; }
+    setSubmitting(true);
+    // A new key tells the server to treat this as a distinct request (override duplicate)
+    const key = overrideDuplicate
+      ? `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`
+      : idempotencyKey.current;
+    try {
+      await submitCellReport(cellId, {
+        date:              new Date().toISOString().slice(0, 10),
+        didMeet:           met === 'Yes',
+        leaderPresent:     present === 'Yes',
+        location:          where || undefined,
+        language:          language === 'සිංහල' ? 'si' : language === 'தமிழ்' ? 'ta' : 'en',
+        cellType:          cellType.toLowerCase() as any,
+        subjectDiscussed:  'sunday_sermon',
+        satisfactionRate:  satisfaction,
+        attendance:        [
+          ...participants.map((name) => ({ name, status: 'present' as const, isNew: false })),
+          ...absent.map((name) => ({ name, status: 'absent' as const, isNew: false })),
+          ...visitors.map((name) => ({ name, status: 'present' as const, isNew: true })),
+        ],
+        contactedAbsentees: absent.length > 0 ? 'no' : undefined,
+        additionalVisitors: visitors.length,
+        childrenCount:      0,
+      }, key);
+      await clearCellReportDraft(cellId);
+      toast.success('Report submitted.');
+      onSubmit();
+    } catch (err) {
+      if (err instanceof ApiError) {
+        if (err.code === 'DUPLICATE_REPORT') {
+          setShowDuplicateModal(true);
+        } else if (err.code === 'NETWORK_ERROR' || err.code === 'TIMEOUT') {
+          if (cellId) saveCellReportDraft(cellId, { met, where, language, cellType, satisfaction, visitors }).catch(() => {});
+          toast.error("Couldn't reach the server. Draft saved — try again later.");
+        } else {
+          toast.error(err.message);
+        }
+      } else {
+        toast.error('Something went wrong. Please try again.');
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   const didMeet = met === 'Yes';
 
@@ -230,22 +330,25 @@ export function LeaderReportFormScreen({ onBack, onSubmit }: Props) {
               <View style={styles.attRow}>
                 <View style={styles.attChip}>
                   <CheckCircle2 size={12} color={colors.successDeep} />
-                  <Text style={[styles.attChipText, { color: colors.successDeep }]}>Present · {PARTICIPANTS_INIT.length}</Text>
+                  <Text style={[styles.attChipText, { color: colors.successDeep }]}>Present · {participants.length}</Text>
                 </View>
                 <View style={{ flex: 1 }} />
                 <View style={styles.attChip}>
                   <X size={12} color={colors.errorDeep} />
-                  <Text style={[styles.attChipText, { color: colors.errorDeep }]}>Absent · {ABSENT_INIT.length}</Text>
+                  <Text style={[styles.attChipText, { color: colors.errorDeep }]}>Absent · {absent.length}</Text>
                 </View>
               </View>
 
-              {PARTICIPANTS_INIT.map((n) => (
+              {participants.map((n) => (
                 <View key={n} style={styles.checkRow}>
                   <View style={[styles.tickBox, { backgroundColor: colors.successBg }]}>
                     <Check size={12} color={colors.successDeep} strokeWidth={3} />
                   </View>
                   <Text style={styles.checkRowText}>{n}</Text>
-                  <Pressable style={styles.xBtn}>
+                  <Pressable style={styles.xBtn} onPress={() => {
+                    setParticipants((p) => p.filter((x) => x !== n));
+                    setAbsent((a) => [...a, n]);
+                  }}>
                     <X size={13} color={colors.bodyGreen} strokeWidth={2.5} />
                   </Pressable>
                 </View>
@@ -255,14 +358,17 @@ export function LeaderReportFormScreen({ onBack, onSubmit }: Props) {
                 <Text style={[styles.checkRowText, { color: colors.bodyGreen, fontWeight: '600' }]}>Add new participant</Text>
               </View>
 
-              <Text style={styles.subSection}>Absent ({ABSENT_INIT.length})</Text>
-              {ABSENT_INIT.map((n) => (
+              <Text style={styles.subSection}>Absent ({absent.length})</Text>
+              {absent.map((n) => (
                 <View key={n} style={[styles.checkRow, styles.checkRowError]}>
                   <View style={styles.crossBox}>
                     <X size={11} color={colors.error} strokeWidth={3} />
                   </View>
                   <Text style={styles.checkRowText}>{n}</Text>
-                  <Pressable style={[styles.xBtn, { backgroundColor: colors.successBg }]}>
+                  <Pressable style={[styles.xBtn, { backgroundColor: colors.successBg }]} onPress={() => {
+                    setAbsent((a) => a.filter((x) => x !== n));
+                    setParticipants((p) => [...p, n]);
+                  }}>
                     <Check size={13} color={colors.successDeep} strokeWidth={2.5} />
                   </Pressable>
                 </View>
@@ -366,12 +472,52 @@ export function LeaderReportFormScreen({ onBack, onSubmit }: Props) {
         )}
       </ScrollView>
 
+      {draftBanner && (
+        <View style={styles.draftBanner}>
+          <Text style={styles.draftBannerText}>Draft restored</Text>
+          <Pressable onPress={() => {
+            if (cellId) clearCellReportDraft(cellId).catch(() => {});
+            setDraftBanner(false);
+          }}>
+            <Text style={styles.draftBannerDiscard}>Discard</Text>
+          </Pressable>
+        </View>
+      )}
+
       <View style={styles.footer}>
-        <Button variant="secondary" full>Save draft</Button>
-        <Button variant="primary" full leftIcon={<Send size={16} color={colors.white} />} onPress={onSubmit}>
-          {didMeet ? 'Submit report' : 'Submit no-meet report'}
+        <Button variant="secondary" full onPress={() => {
+          if (cellId) saveCellReportDraft(cellId, { met, where, language, cellType, satisfaction, visitors }).catch(() => {});
+          toast.success('Draft saved.');
+        }}>Save draft</Button>
+        <Button
+          variant="primary" full
+          leftIcon={<Send size={16} color={colors.white} />}
+          disabled={submitting}
+          onPress={() => handleSubmitReport(false)}
+        >
+          {submitting ? 'Submitting…' : didMeet ? 'Submit report' : 'Submit no-meet report'}
         </Button>
       </View>
+
+      {/* Duplicate report confirmation */}
+      <Modal transparent animationType="fade" visible={showDuplicateModal} onRequestClose={() => setShowDuplicateModal(false)}>
+        <Pressable style={styles.modalBackdrop} onPress={() => setShowDuplicateModal(false)}>
+          <Pressable style={styles.modalDialog} onPress={(e) => e.stopPropagation()}>
+            <Text style={styles.modalTitle}>Report already exists</Text>
+            <Text style={styles.modalBody}>A report for this date already exists. Submit anyway?</Text>
+            <View style={styles.modalActions}>
+              <View style={{ flex: 1 }}>
+                <Button variant="secondary" full onPress={() => setShowDuplicateModal(false)}>Cancel</Button>
+              </View>
+              <View style={{ flex: 1 }}>
+                <Button full onPress={() => { setShowDuplicateModal(false); handleSubmitReport(true /* override */); }}>
+                  Submit anyway
+                </Button>
+              </View>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </ScreenContainer>
   );
 }
@@ -511,4 +657,24 @@ const createStyles = (colors: Colors) => StyleSheet.create({
     backgroundColor: colors.surface,
     borderTopColor: colors.stroke, borderTopWidth: StyleSheet.hairlineWidth,
   },
+  draftBanner: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    paddingHorizontal: 16, paddingVertical: 8,
+    backgroundColor: 'rgba(188,233,85,0.12)',
+    borderBottomColor: 'rgba(188,233,85,0.30)', borderBottomWidth: 1,
+  },
+  draftBannerText:    { fontSize: 12, fontWeight: '600', color: colors.primary },
+  draftBannerDiscard: { fontSize: 12, fontWeight: '700', color: colors.error },
+  modalBackdrop: {
+    flex: 1, backgroundColor: 'rgba(0,0,0,0.45)',
+    alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24,
+  },
+  modalDialog: {
+    width: '100%', maxWidth: 360,
+    backgroundColor: colors.surface,
+    borderRadius: 18, padding: 20, gap: 10,
+  },
+  modalTitle:   { fontSize: 16, fontWeight: '700', color: colors.primary, textAlign: 'center' },
+  modalBody:    { fontSize: 13, color: colors.bodyGreen, textAlign: 'center', lineHeight: 18 },
+  modalActions: { flexDirection: 'row', gap: 10, marginTop: 6 },
 });

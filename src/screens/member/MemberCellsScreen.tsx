@@ -1,8 +1,11 @@
-import React from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Users, Lock, Check, ChevronRight } from 'lucide-react-native';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { AppBar } from '../../components/AppBar';
+import { EmptyState } from '../../components/EmptyState';
+import { listMyCells, ApiCellGroup } from '../../services/cellGroups';
+import { toast } from '../../store/uiStore';
 import type { Colors } from '../../theme/colors';
 import { useColors, useThemedStyles } from '../../theme/useThemedStyles';
 
@@ -14,67 +17,54 @@ const CELL_TYPES: Record<string, string> = {
   Care: '#4ADE80', G12: '#FCD34D', Outreach: '#60A5FA', Children: '#F472B6',
 };
 
-const MOCK_CELLS = [
-  { id: '1', name: 'Care Cell — Mt Lavinia',     leader: 'Pastor Roshan F.', meeting: 'Wed · 7:00 PM', members: 12, type: 'Care',     mine: true  },
-  { id: '2', name: 'G12 Youth — Dehiwala',        leader: 'Sahan Wijeratne',  meeting: 'Fri · 6:30 PM', members: 8,  type: 'G12',      mine: false },
-  { id: '3', name: 'Outreach — Ratmalana N.',     leader: 'Tharushi J.',      meeting: 'Sat · 5:00 PM', members: 15, type: 'Outreach', mine: false },
-  { id: '4', name: "Children's Cell — Angulana", leader: 'Anjali S.',         meeting: 'Sun · 10:00 AM',members: 22, type: 'Children', mine: false },
-  { id: '5', name: 'Care Cell — Moratuwa',        leader: 'Kasun B.',          meeting: 'Thu · 7:30 PM', members: 9,  type: 'Care',     mine: false },
-];
-
 export function MemberCellsScreen({ onCellDetail }: Props) {
-  const colors = useColors();
-  const styles = useThemedStyles(createStyles);
-  const total  = MOCK_CELLS.length;
-  const mine   = MOCK_CELLS.filter((c) => c.mine).length;
+  const colors  = useColors();
+  const styles  = useThemedStyles(createStyles);
+  const [cells,   setCells]   = useState<ApiCellGroup[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    listMyCells().then((r) => {
+      if (!cancelled) { setCells(r.data.items); setLoading(false); }
+    }).catch(() => {
+      if (!cancelled) { setLoading(false); toast.error('Failed to load your cell.'); }
+    });
+    return () => { cancelled = true; };
+  }, []);
 
   return (
     <ScreenContainer edges={['top']} bg={colors.pageBg}>
-      <AppBar title="Cell Groups" subtitle={`${total} total · you're in ${mine}`} />
+      <AppBar title="Cell Groups" subtitle={loading ? '' : `${cells.length} cell${cells.length !== 1 ? 's' : ''}`} />
 
       <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
-        {MOCK_CELLS.map((cell) => (
+        {loading ? (
+          <ActivityIndicator color={colors.primary} style={{ marginTop: 32 }} />
+        ) : cells.length === 0 ? (
+          <EmptyState icon="Users" title="You're not in a cell yet" body="Your cell group will appear here once you've been added." />
+        ) : cells.map((cell) => (
           <Pressable
             key={cell.id}
-            style={[styles.card, !cell.mine && styles.cardDimmed]}
-            onPress={() => cell.mine && onCellDetail(cell.id)}
-            disabled={!cell.mine}
+            style={styles.card}
+            onPress={() => onCellDetail(cell.id)}
           >
-            {/* Coloured header bar */}
             <View style={[styles.coverBar, { backgroundColor: CELL_TYPES[cell.type] ?? colors.lightGray }]}>
               <Users size={24} color={colors.brand} />
             </View>
             <View style={styles.cardBody}>
               <View style={styles.pillRow}>
                 <View style={styles.pill}><Text style={styles.pillText}>{cell.type}</Text></View>
-                {cell.mine && (
-                  <View style={styles.badgeAccent}>
-                    <Check size={10} color={colors.primary} strokeWidth={3} />
-                    <Text style={styles.badgeAccentText}>You're in</Text>
-                  </View>
-                )}
+                <View style={styles.badgeAccent}>
+                  <Check size={10} color={colors.primary} strokeWidth={3} />
+                  <Text style={styles.badgeAccentText}>You're in</Text>
+                </View>
               </View>
               <Text style={styles.cellName}>{cell.name}</Text>
-              <Text style={styles.cellMeta}>Led by {cell.leader}  ·  {cell.meeting}</Text>
-
+              <Text style={styles.cellMeta}>{cell.area}</Text>
               <View style={styles.cardFooter}>
-                <View style={styles.avatarStack}>
-                  {['A', 'B', 'C'].map((x, i) => (
-                    <View key={i} style={[styles.miniAvatar, { marginLeft: i === 0 ? 0 : -6 }]}>
-                      <Text style={styles.miniAvatarText}>{x}</Text>
-                    </View>
-                  ))}
-                </View>
-                <Text style={styles.memberCount}>{cell.members} members</Text>
+                <Text style={styles.memberCount}>{cell.memberCount} members</Text>
                 <View style={{ flex: 1 }} />
-                {cell.mine
-                  ? <ChevronRight size={16} color={colors.bodyGreen} />
-                  : (
-                    <View style={styles.lockRow}>
-                      <Lock size={11} color={colors.muted} />
-                      <Text style={styles.lockText}>View only</Text>
-                    </View>
-                  )}
+                <ChevronRight size={16} color={colors.bodyGreen} />
               </View>
             </View>
           </Pressable>

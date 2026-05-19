@@ -5,27 +5,45 @@ import type { Role } from '../data/types';
 
 // ─── API-aligned types (do NOT use types from src/data/types.ts for these) ──
 
-export type ApiUserRole = 'student' | 'admin' | 'super_admin';
+// V2 §1.9: roles are additive; a user holds multiple roles simultaneously.
+export type ApiUserRole =
+  | 'member'
+  | 'student'
+  | 'leader'
+  | 'g12'
+  | 'admin'
+  | 'super_admin';
+
 export type ApiUserStatus = 'pending_approval' | 'approved' | 'rejected' | 'suspended';
 
 export interface ApiUserProfile {
   uid:             string;
   email:           string;
-  role:            ApiUserRole;
+  // V2: scalar 'role' removed; use 'roles[]' array instead.
+  // Kept optional for backward compat with any V1 responses still in the wild.
+  role?:           ApiUserRole;
   roles:           ApiUserRole[];
   status:          ApiUserStatus;
   firstName:       string;
   lastName:        string;
+  preferredLanguage?: string;
+  providers?:      string[];
   phone?:          string | null;
   profilePhotoUrl: string | null;
+  notificationPreferences?: { email: boolean; push: boolean };
   createdAt:       string;
   updatedAt:       string;
 }
 
-// Maps the API's super_admin to the app's internal 'super' role string.
-function toAppRole(apiRole: ApiUserRole): Role {
-  if (apiRole === 'super_admin') return 'super';
-  return apiRole;
+// V2 §1.9: resolve the highest-privilege role from the roles[] array.
+// Priority order: super_admin > admin > g12 > leader > student > member
+function toAppRole(roles: ApiUserRole[]): Role {
+  if (roles.includes('super_admin')) return 'super';
+  if (roles.includes('admin'))       return 'admin';
+  if (roles.includes('g12'))         return 'g12';
+  if (roles.includes('leader'))      return 'leader';
+  if (roles.includes('student'))     return 'student';
+  return 'member';
 }
 
 // ─── Password reset (public — no auth required) ──────────────────────────────
@@ -112,14 +130,23 @@ export async function loginUser(email: string, password: string): Promise<LoginR
     if (err instanceof ApiError && (err.status >= 500 || err.code === 'UNKNOWN_ERROR')) {
       try {
         const tokenResult = await credential.user.getIdTokenResult();
-        const claimRole   = tokenResult.claims['role'] as string | undefined;
+        // V2 custom claims may be 'roles' (array) or legacy 'role' (scalar).
+        const claimRoles = tokenResult.claims['roles'] as string[] | undefined;
+        const claimRole  = tokenResult.claims['role']  as string   | undefined;
+        const resolvedRoles: ApiUserRole[] = claimRoles
+          ? (claimRoles as ApiUserRole[])
+          : claimRole
+            ? [claimRole as ApiUserRole]
+            : [];
 
-        if (claimRole === 'admin' || claimRole === 'super_admin' || claimRole === 'student') {
+        const knownRoles: ApiUserRole[] = ['member','student','leader','g12','admin','super_admin'];
+        const hasKnownRole = resolvedRoles.some((r) => knownRoles.includes(r));
+
+        if (hasKnownRole) {
           profile = {
             uid:             credential.user.uid,
             email:           credential.user.email ?? email,
-            role:            claimRole as ApiUserRole,
-            roles:           [claimRole as ApiUserRole],
+            roles:           resolvedRoles,
             status:          'approved',
             firstName:       credential.user.displayName?.split(' ')[0]               ?? '',
             lastName:        credential.user.displayName?.split(' ').slice(1).join(' ') ?? '',
@@ -127,10 +154,8 @@ export async function loginUser(email: string, password: string): Promise<LoginR
             createdAt:       new Date().toISOString(),
             updatedAt:       new Date().toISOString(),
           };
-          // Warn the user — profile data is incomplete until backend /me is fixed.
           console.warn('[auth] GET /me returned 500 — signed in via JWT claims fallback.');
         } else {
-          // No role claim set — can't sign in safely.
           await signOut(auth).catch(() => null);
           throw err;
         }
@@ -162,8 +187,14 @@ export async function loginUser(email: string, password: string): Promise<LoginR
     throw err;
   }
 
+  // Resolve app role from the roles[] array.
+  // Falls back to the scalar role field if the backend is still on V1.
+  const roleArray: ApiUserRole[] = profile.roles?.length
+    ? profile.roles
+    : profile.role ? [profile.role] : [];
+
   return {
-    role: toAppRole(profile.role),
+    role: toAppRole(roleArray),
     profile,
   };
 }
