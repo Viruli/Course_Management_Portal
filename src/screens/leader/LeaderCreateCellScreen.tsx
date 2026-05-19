@@ -75,14 +75,14 @@ export function LeaderCreateCellScreen({ onBack, onAddMembers, onCreate }: Props
 
         <Pressable style={styles.addAnother} onPress={onAddMembers}>
           <Plus size={14} color={colors.bodyGreen} />
-          <Text style={styles.addAnotherText}>Add another</Text>
+          <Text style={styles.addAnotherText}>Add another member</Text>
         </Pressable>
       </ScrollView>
 
       <View style={styles.footer}>
-        <Button variant="secondary" full onPress={onBack}>Cancel</Button>
-        <Button variant="primary" full leftIcon={<Check size={16} color={colors.white} />} onPress={onCreate}>
-          Create cell
+        <Button variant="secondary" style={{ flex: 1 }} onPress={onBack}>Cancel</Button>
+        <Button variant="primary" style={{ flex: 1 }} leftIcon={<Check size={16} color={colors.white} />} onPress={onCreate}>
+          Create Cell
         </Button>
       </View>
     </ScreenContainer>

@@ -4,7 +4,15 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
+<<<<<<< Updated upstream
 `slp-mobile` — the Expo / React Native mobile frontend for a Course Management Portal (CMP). The app is a **progressively-integrated design build**: UI and navigation are complete; backend integration is being wired one feature at a time. The API contract lives in `.claude/Blueprint/blueprint_mobile.md` (architecture) and API Reference v1.1.0/v1.2.0 in `.claude/_specs/`. The app must remain Expo Go-compatible until Firebase / native packages are required.
+=======
+`slp-mobile` — the Expo / React Native mobile frontend for a Course Management Portal (CMP). The app is a **partially-integrated design build**: UI and navigation are complete with mock data; backend integration is in progress one feature at a time. The app must remain Expo Go-compatible until Firebase / native packages are required.
+
+**Authoritative architecture spec:** `.claude/Blueprint/TCCR_System_Blueprint.md` (v2.0.0, May 2026) — supersedes the older `blueprint_mobile.md`. TCCR v2 rebrands CMP as the **Bible School** module of a larger multi-module church platform (adding Cell Groups, Analytics, tri-lingual support, six-role model). When new work references "Bible School", "TCCR", or new modules, consult this file first. The original `blueprint_mobile.md` is still useful for the existing CMP screens but treat the TCCR doc as canonical when the two conflict.
+
+**API contract:** Course/builder endpoints are on **v1.2** (see `2bd7ded`). Most other endpoints are still v1.1.0. There is no single committed reference file — endpoint shapes live in the per-service TypeScript types under `src/services/`.
+>>>>>>> Stashed changes
 
 Reference design lives in `src/CMP/` — the original web prototype (plain HTML + React via CDN). Not bundled; treat as a styling reference only.
 
@@ -94,6 +102,7 @@ Currently wired service files:
 | File | Covers |
 |---|---|
 | `auth.ts` | register, login, logout, token-refresh, login-failure tracking |
+| `profile.ts` | `GET /me`, profile updates, avatar upload, change password |
 | `courses.ts` | student catalog + admin CRUD (list, fetch, publish, archive, update, delete) |
 | `semesters.ts` | create / update semesters |
 | `subjects.ts` | create / update subjects |
@@ -102,6 +111,10 @@ Currently wired service files:
 | `studentEnrollments.ts` | student enrollment lifecycle (enroll, list mine, withdraw) |
 | `progress.ts` | subject completion + course progress % (mark complete, last-accessed, get progress) |
 | `registrations.ts` | admin registration queue (list, approve, reject) |
+| `userManagement.ts` | admin: list/search users, suspend/reinstate, role changes |
+| `adminManagement.ts` | super-admin: create admin, promote/demote |
+| `admins.ts` | admin roster fetches used by super-admin screens |
+| `auditLog.ts` | super-admin-only audit log (read + CSV export) |
 | `attachments.ts` | file upload / download |
 | `profile.ts` | update own profile fields, change password |
 | `userManagement.ts` | super-admin user roster (list, get, suspend, reactivate) |
@@ -218,6 +231,7 @@ Never import colours at module scope — `StyleSheet.create` runs once at load a
 
 The most complex sub-feature. Frontend hierarchy: **Course → Semester → Subject → Lesson → Attachments**. `courseBuilderStore` holds the in-progress course; `CourseBuilderScreen` renders nested accordions; tapping a lesson navigates to `LessonEditorScreen`. `SAMPLE_BUILDER_COURSE` in `data/mock.ts` is loaded when "Edit" is tapped on any published course.
 
+<<<<<<< Updated upstream
 **API hierarchy (v1.1.0/v1.2.0):** Course → Semester → Subject (with `youtubeVideoId`) → Attachments. The frontend's extra **Lesson** layer is being reconciled with the backend team.
 
 ### API compatibility notes
@@ -229,6 +243,9 @@ The deployed backend does not always match the versioned spec. Known divergences
 - **Attachment field names**: v1.1 uses `fileName` / `uploadedAt`; v1.2 uses `filename` / `createdAt` — screens handle both: `att.fileName ?? att.filename`
 - **Course create**: spec lists only `title` as required; deployed backend also requires `description`
 - **Enrollment enrichment**: `listEnrollments` responses may include optional `studentName`, `studentEmail`, `courseTitle` fields — use them for display with the fallback chain `e.studentName ?? \`User ${uid.slice(0,8)}…\``
+=======
+**API hierarchy (v1.2):** Course → Semester → Subject (with `youtubeVideoId`) → Attachments. The frontend's extra **Lesson** layer is pending reconciliation with the backend team — most builder/view flows already round-trip against v1.2.
+>>>>>>> Stashed changes
 
 ### Expo Go constraints
 

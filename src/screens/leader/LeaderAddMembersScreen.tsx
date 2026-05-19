@@ -51,11 +51,6 @@ export function LeaderAddMembersScreen({ onBack, onDone }: Props) {
         title="Add members"
         subtitle="Care Cell — Mt Lavinia"
         leading={<IconBtn onPress={onBack}><ArrowLeft size={20} color={colors.primary} /></IconBtn>}
-        trailing={
-          <Pressable onPress={onBack} hitSlop={8}>
-            <Text style={styles.cancelTrailing}>Cancel</Text>
-          </Pressable>
-        }
       />
 
       <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
@@ -179,14 +174,14 @@ export function LeaderAddMembersScreen({ onBack, onDone }: Props) {
       </ScrollView>
 
       <View style={styles.footer}>
-        <Button variant="secondary" full onPress={onBack}>Cancel</Button>
+        <Button variant="secondary" style={{ flex: 1 }} onPress={onBack}>Cancel</Button>
         <Button
           variant="primary"
-          full
+          style={{ flex: 1 }}
           leftIcon={<Check size={16} color={colors.white} />}
           onPress={onDone}
         >
-          Add {added.length} member{added.length === 1 ? '' : 's'}
+          {added.length > 1 ? `Add ${added.length} new members` : 'Add new member'}
         </Button>
       </View>
     </ScreenContainer>
@@ -195,7 +190,6 @@ export function LeaderAddMembersScreen({ onBack, onDone }: Props) {
 
 const createStyles = (colors: Colors) => StyleSheet.create({
   body:        { padding: 16, paddingBottom: 130, gap: 10 },
-  cancelTrailing: { fontSize: 12, fontWeight: '700', color: colors.bodyGreen, paddingHorizontal: 6 },
   sectionHead: { marginTop: 4 },
 
   searchWrap: {
