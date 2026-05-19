@@ -3,7 +3,8 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import {
-  BarChart3,
+  Home,
+  BookOpen,
   User as UserIco,
   Users,
 } from 'lucide-react-native';
@@ -17,6 +18,8 @@ import { LeaderAddMembersScreen } from '../screens/leader/LeaderAddMembersScreen
 import { LeaderReportFormScreen } from '../screens/leader/LeaderReportFormScreen';
 import { LeaderReportViewScreen } from '../screens/leader/LeaderReportViewScreen';
 import { G12AddLeaderScreen } from '../screens/leader/G12AddLeaderScreen';
+import { MemberBibleScreen } from '../screens/member/MemberBibleScreen';
+import { MemberRequestPendingScreen } from '../screens/member/MemberRequestPendingScreen';
 import { MemberProfileScreen } from '../screens/member/MemberProfileScreen';
 import { NotificationsScreen } from '../screens/student/NotificationsScreen';
 import { EditProfileScreen } from '../screens/shared/EditProfileScreen';
@@ -26,14 +29,15 @@ import { toast } from '../store/uiStore';
 import type { Colors } from '../theme/colors';
 import { useColors, useThemedStyles } from '../theme/useThemedStyles';
 
-type TabId = 'home' | 'cells' | 'profile';
+type TabId = 'home' | 'cells' | 'bible' | 'profile';
 
 const Stack = createNativeStackNavigator();
 
 const tabs: { id: TabId; label: string; Icon: any }[] = [
-  { id: 'home',    label: 'Dashboard', Icon: BarChart3 },
-  { id: 'cells',   label: 'Cells',     Icon: Users     },
-  { id: 'profile', label: 'Profile',   Icon: UserIco   },
+  { id: 'home',    label: 'Home',         Icon: Home     },
+  { id: 'cells',   label: 'Cells',        Icon: Users    },
+  { id: 'bible',   label: 'Bible School', Icon: BookOpen },
+  { id: 'profile', label: 'Profile',      Icon: UserIco  },
 ];
 
 function BottomNav({ active, onChange }: { active: TabId; onChange: (id: TabId) => void }) {
@@ -86,6 +90,11 @@ function LeaderMain({ navigation }: any) {
             onCreateCell={() => navigation.navigate('CreateCell')}
             onOpenMyCell={(id) => navigation.navigate('CellDetail', { cellId: id })}
             onOpenViewOnly={(id) => navigation.navigate('CellViewOnly', { cellId: id })}
+          />
+        )}
+        {tab === 'bible' && (
+          <MemberBibleScreen
+            onRequestStudent={() => navigation.navigate('RequestPending')}
           />
         )}
         {tab === 'profile' && (
@@ -188,6 +197,12 @@ export function LeaderTabs() {
               navigation.goBack();
             }}
           />
+        )}
+      </Stack.Screen>
+
+      <Stack.Screen name="RequestPending">
+        {({ navigation }) => (
+          <MemberRequestPendingScreen onBack={() => navigation.goBack()} />
         )}
       </Stack.Screen>
 
