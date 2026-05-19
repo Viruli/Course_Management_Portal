@@ -9,6 +9,7 @@ import { AppBar } from '../../components/AppBar';
 import type { Colors } from '../../theme/colors';
 import { useColors, useThemedStyles } from '../../theme/useThemedStyles';
 import { loginUser, trackLoginFailure } from '../../services/auth';
+import { registerFcmToken } from '../../services/profile';
 import { ApiError } from '../../services/api';
 import { useAppStore } from '../../store/appStore';
 import { useProfileStore } from '../../store/profileStore';
@@ -95,6 +96,9 @@ export function SignInScreen({ onSubmit, onSwitchToSignUp, onBack, onForgotPassw
       const { role, profile } = await loginUser(email.trim(), password);
       setProfile(profile);
       setRole(role);
+      // Fire-and-forget FCM token registration — never blocks sign-in
+      // TODO: replace stub with real expo-notifications token when custom dev client available
+      registerFcmToken('expo-go-stub-token');
       onSubmit();
     } catch (err) {
       const errCode = (err as { code?: string }).code;
@@ -188,10 +192,10 @@ export function SignInScreen({ onSubmit, onSwitchToSignUp, onBack, onForgotPassw
           </View>
 
           <View style={styles.socialRow}>
-            <Pressable style={styles.socialBtn} onPress={() => toast.info('Apple sign-in coming soon.')}>
+            <Pressable style={styles.socialBtn} onPress={() => toast.info('Apple sign-in requires an updated app build.')}>
               <Text style={styles.socialBtnText}>🍎  Apple</Text>
             </Pressable>
-            <Pressable style={styles.socialBtn} onPress={() => toast.info('Google sign-in coming soon.')}>
+            <Pressable style={styles.socialBtn} onPress={() => toast.info('Google sign-in requires an updated app build.')}>
               <Text style={styles.socialBtnText}>G  Google</Text>
             </Pressable>
           </View>
