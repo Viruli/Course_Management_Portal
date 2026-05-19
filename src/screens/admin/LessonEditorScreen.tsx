@@ -248,7 +248,7 @@ export function LessonEditorScreen({ route, navigation }: Props) {
   const attachments = lesson?.attachments ?? [];
 
   return (
-    <ScreenContainer edges={['top']} bg={colors.surface2}>
+    <ScreenContainer edges={['top']} bg={colors.pageBg}>
       <AppBar
         title={isCreateMode ? 'New lesson' : (lesson!.title || 'Lesson')}
         leading={<IconBtn onPress={() => navigation.goBack()}><ArrowLeft size={20} color={colors.primary} /></IconBtn>}

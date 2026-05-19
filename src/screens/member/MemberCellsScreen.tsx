@@ -29,7 +29,7 @@ export function MemberCellsScreen({ onCellDetail }: Props) {
   const mine   = MOCK_CELLS.filter((c) => c.mine).length;
 
   return (
-    <ScreenContainer edges={['top']} bg={colors.surface2}>
+    <ScreenContainer edges={['top']} bg={colors.pageBg}>
       <AppBar title="Cell Groups" subtitle={`${total} total · you're in ${mine}`} />
 
       <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>

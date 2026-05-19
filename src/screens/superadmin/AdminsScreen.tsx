@@ -117,7 +117,7 @@ export function AdminsScreen({ navigation }: any) {
   };
 
   return (
-    <ScreenContainer edges={['top']} bg={colors.surface2}>
+    <ScreenContainer edges={['top']} bg={colors.pageBg}>
       <AppBar
         title="Administrators"
         subtitle={`${admins.length} admin${admins.length === 1 ? '' : 's'}`}

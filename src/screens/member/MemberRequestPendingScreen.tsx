@@ -23,7 +23,7 @@ export function MemberRequestPendingScreen({ onBack }: Props) {
   const styles = useThemedStyles(createStyles);
 
   return (
-    <ScreenContainer edges={['top']} bg={colors.surface2}>
+    <ScreenContainer edges={['top']} bg={colors.pageBg}>
       <AppBar
         title="Bible School"
         leading={<IconBtn onPress={onBack}><ArrowLeft size={20} color={colors.primary} /></IconBtn>}

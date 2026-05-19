@@ -124,7 +124,7 @@ export function BatchSelectScreen({ route, navigation }: Props) {
   const hasAnySelectable = batches.some((b) => getBatchStatus(b) === 'active');
 
   return (
-    <ScreenContainer edges={['top']} bg={colors.surface2}>
+    <ScreenContainer edges={['top']} bg={colors.pageBg}>
       <AppBar
         title="Select a batch"
         subtitle={courseTitle}

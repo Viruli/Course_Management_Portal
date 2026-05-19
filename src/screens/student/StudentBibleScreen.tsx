@@ -147,7 +147,7 @@ export function StudentBibleScreen({ onCourse, onEnrolledCourse, onContinue }: P
   ];
 
   return (
-    <ScreenContainer edges={['top']} bg={colors.surface2}>
+    <ScreenContainer edges={['top']} bg={colors.pageBg}>
       <AppBar
         title="Bible School"
         trailing={

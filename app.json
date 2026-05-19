@@ -10,7 +10,9 @@
       "backgroundColor": "#152A24",
       "resizeMode": "contain"
     },
-    "assetBundlePatterns": ["**/*"],
+    "assetBundlePatterns": [
+      "**/*"
+    ],
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.futurecx.slpmobile",
@@ -33,7 +35,8 @@
         {
           "photosPermission": "Allow CMP to choose a profile photo from your library."
         }
-      ]
+      ],
+      "@react-native-community/datetimepicker"
     ]
   }
 }

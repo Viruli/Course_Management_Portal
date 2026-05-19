@@ -236,7 +236,7 @@ export function CourseViewScreen({ courseId, navigation, onBack, onEdit }: Props
   };
 
   return (
-    <ScreenContainer edges={['top']}>
+    <ScreenContainer edges={['top']} bg={colors.pageBg}>
       <AppBar
         title="Course"
         leading={<IconBtn onPress={onBack}><ArrowLeft size={20} color={colors.primary} /></IconBtn>}

@@ -41,7 +41,7 @@ export function StudentSubjectScreen({ route, navigation }: Props) {
   };
 
   return (
-    <ScreenContainer edges={['top']} bg={colors.surface2}>
+    <ScreenContainer edges={['top']} bg={colors.pageBg}>
       <AppBar
         title={subject.title}
         subtitle={semesterTitle}

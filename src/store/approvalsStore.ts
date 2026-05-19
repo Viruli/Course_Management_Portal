@@ -142,7 +142,40 @@ export const useApprovalsStore = create<State>((set, get) => ({
 
   // ─── Enrollments ──────────────────────────────────────────────────────────
 
-  enrolments:        [],
+  enrolments: [
+    {
+      id: 'mock-enr-1', studentUid: 'mock-uid-1', courseId: 'mock-crs-1',
+      state: 'pending' as const, reason: null, approvedAt: null, rejectedAt: null, withdrawnAt: null,
+      createdAt: '2026-05-17T08:30:00Z', updatedAt: '2026-05-17T08:30:00Z',
+      studentName: 'Anjali Silva', studentEmail: 'anjali.silva@tccr.lk',
+      courseTitle: 'New Believer Foundation', batchName: 'June 2026 Batch',
+      submittedAt: '2026-05-17T08:30:00Z',
+    },
+    {
+      id: 'mock-enr-2', studentUid: 'mock-uid-2', courseId: 'mock-crs-2',
+      state: 'pending' as const, reason: null, approvedAt: null, rejectedAt: null, withdrawnAt: null,
+      createdAt: '2026-05-16T14:10:00Z', updatedAt: '2026-05-16T14:10:00Z',
+      studentName: 'Pradeep De Silva', studentEmail: 'pradeep@tccr.lk',
+      courseTitle: 'Discipleship Track — Level 1', batchName: 'May 2026 Batch',
+      submittedAt: '2026-05-16T14:10:00Z',
+    },
+    {
+      id: 'mock-enr-3', studentUid: 'mock-uid-3', courseId: 'mock-crs-1',
+      state: 'approved' as const, reason: null, approvedAt: '2026-05-15T10:00:00Z', rejectedAt: null, withdrawnAt: null,
+      createdAt: '2026-05-14T09:00:00Z', updatedAt: '2026-05-15T10:00:00Z',
+      studentName: 'Kavindi Bandara', studentEmail: 'kavindi@tccr.lk',
+      courseTitle: 'New Believer Foundation', batchName: 'June 2026 Batch',
+      submittedAt: '2026-05-14T09:00:00Z',
+    },
+    {
+      id: 'mock-enr-4', studentUid: 'mock-uid-4', courseId: 'mock-crs-3',
+      state: 'rejected' as const, reason: 'Prerequisites not yet completed.', approvedAt: null, rejectedAt: '2026-05-13T11:30:00Z', withdrawnAt: null,
+      createdAt: '2026-05-12T07:45:00Z', updatedAt: '2026-05-13T11:30:00Z',
+      studentName: 'Ruwan Perera', studentEmail: 'ruwan@tccr.lk',
+      courseTitle: 'Leadership Formation', batchName: 'July 2026 Batch',
+      submittedAt: '2026-05-12T07:45:00Z',
+    },
+  ],
   loadingEnrolments: false,
 
   fetchEnrollments: async (_status) => {

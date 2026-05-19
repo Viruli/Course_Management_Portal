@@ -12,6 +12,7 @@ import { ScreenContainer } from '../../components/ScreenContainer';
 import { AppBar } from '../../components/AppBar';
 import { IconBtn } from '../../components/IconBtn';
 import { Button } from '../../components/Button';
+import { DatePickerInput } from '../../components/DatePickerInput';
 import type { Colors } from '../../theme/colors';
 import { useColors, useThemedStyles } from '../../theme/useThemedStyles';
 import { useCourseBuilderStore } from '../../store/courseBuilderStore';
@@ -368,7 +369,7 @@ export function CourseBuilderScreen({ route, navigation }: Props) {
   };
 
   return (
-    <ScreenContainer edges={['top']} bg={colors.surface2}>
+    <ScreenContainer edges={['top']} bg={colors.pageBg}>
       <AppBar
         title={isEditing ? 'Edit course' : 'New course'}
         subtitle={`${course.semesters.length} semesters · ${lessonCount} lessons`}
@@ -672,47 +673,35 @@ export function CourseBuilderScreen({ route, navigation }: Props) {
 
             <Text style={subStyles.groupLabel}>Enrolment window *</Text>
             <View style={subStyles.dateRow}>
-              <TextInput
-                style={[subStyles.input, { flex: 1 }]}
+              <DatePickerInput
+                style={{ flex: 1 }}
                 value={batchIntakeS}
-                onChangeText={(t) => { setBatchIntakeS(t); setBatchError(''); }}
-                placeholder="Start  YYYY-MM-DD"
-                placeholderTextColor="#999"
-                autoCapitalize="none"
-                autoCorrect={false}
+                onChange={(v) => { setBatchIntakeS(v); setBatchError(''); }}
+                placeholder="Start date"
               />
               <Text style={subStyles.dateSep}>–</Text>
-              <TextInput
-                style={[subStyles.input, { flex: 1 }]}
+              <DatePickerInput
+                style={{ flex: 1 }}
                 value={batchIntakeE}
-                onChangeText={(t) => { setBatchIntakeE(t); setBatchError(''); }}
-                placeholder="End  YYYY-MM-DD"
-                placeholderTextColor="#999"
-                autoCapitalize="none"
-                autoCorrect={false}
+                onChange={(v) => { setBatchIntakeE(v); setBatchError(''); }}
+                placeholder="End date"
               />
             </View>
 
             <Text style={subStyles.groupLabel}>Course duration (optional)</Text>
             <View style={subStyles.dateRow}>
-              <TextInput
-                style={[subStyles.input, { flex: 1 }]}
+              <DatePickerInput
+                style={{ flex: 1 }}
                 value={batchStartD}
-                onChangeText={(t) => { setBatchStartD(t); setBatchError(''); }}
-                placeholder="Start  YYYY-MM-DD"
-                placeholderTextColor="#999"
-                autoCapitalize="none"
-                autoCorrect={false}
+                onChange={(v) => { setBatchStartD(v); setBatchError(''); }}
+                placeholder="Start date"
               />
               <Text style={subStyles.dateSep}>–</Text>
-              <TextInput
-                style={[subStyles.input, { flex: 1 }]}
+              <DatePickerInput
+                style={{ flex: 1 }}
                 value={batchEndD}
-                onChangeText={(t) => { setBatchEndD(t); setBatchError(''); }}
-                placeholder="End  YYYY-MM-DD"
-                placeholderTextColor="#999"
-                autoCapitalize="none"
-                autoCorrect={false}
+                onChange={(v) => { setBatchEndD(v); setBatchError(''); }}
+                placeholder="End date"
               />
             </View>
 
@@ -754,24 +743,18 @@ export function CourseBuilderScreen({ route, navigation }: Props) {
             />
             <Text style={subStyles.groupLabel}>Semester timeline (optional)</Text>
             <View style={subStyles.dateRow}>
-              <TextInput
-                style={[subStyles.input, { flex: 1 }]}
+              <DatePickerInput
+                style={{ flex: 1 }}
                 value={semOpenDate}
-                onChangeText={(t) => { setSemOpenDate(t); setSemError(''); }}
-                placeholder="Opens  YYYY-MM-DD"
-                placeholderTextColor="#999"
-                autoCapitalize="none"
-                autoCorrect={false}
+                onChange={(v) => { setSemOpenDate(v); setSemError(''); }}
+                placeholder="Opens"
               />
               <Text style={subStyles.dateSep}>–</Text>
-              <TextInput
-                style={[subStyles.input, { flex: 1 }]}
+              <DatePickerInput
+                style={{ flex: 1 }}
                 value={semEndDate}
-                onChangeText={(t) => { setSemEndDate(t); setSemError(''); }}
-                placeholder="Ends  YYYY-MM-DD"
-                placeholderTextColor="#999"
-                autoCapitalize="none"
-                autoCorrect={false}
+                onChange={(v) => { setSemEndDate(v); setSemError(''); }}
+                placeholder="Ends"
               />
             </View>
             {semError ? <Text style={subStyles.error}>{semError}</Text> : null}

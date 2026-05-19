@@ -28,7 +28,7 @@ export function MemberCellDetailScreen({ onBack }: Props) {
   const styles = useThemedStyles(createStyles);
 
   return (
-    <ScreenContainer edges={['top']} bg={colors.surface2}>
+    <ScreenContainer edges={['top']} bg={colors.pageBg}>
       <AppBar
         title="Care Cell — Mt Lavinia"
         subtitle="Care · 12 members"

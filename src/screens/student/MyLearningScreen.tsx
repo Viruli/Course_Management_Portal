@@ -78,7 +78,7 @@ export function MyLearningScreen({ onCourse }: Props) {
   const pending    = enrollments.filter((e) => e.state === 'pending');
 
   return (
-    <ScreenContainer edges={['top']} bg={colors.surface2}>
+    <ScreenContainer edges={['top']} bg={colors.pageBg}>
       <AppBar
         title="My Learning"
         trailing={<IconBtn onPress={() => toast.info('Search across your learning coming soon.')}><Search size={18} color={colors.primary} /></IconBtn>}

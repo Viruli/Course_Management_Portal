@@ -83,7 +83,7 @@ export function UsersScreen({ navigation }: Props) {
   const pending = users.filter((u) => u.status === 'pending_approval').length;
 
   return (
-    <ScreenContainer edges={['top']} bg={colors.surface2}>
+    <ScreenContainer edges={['top']} bg={colors.pageBg}>
       <AppBar title="Users" subtitle={`${users.length} total · ${pending} pending`} />
       <View style={styles.searchBar}>
         <SearchField value={q} onChange={setQ} placeholder="Search by name or email…" />

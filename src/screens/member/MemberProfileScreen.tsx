@@ -57,7 +57,7 @@ export function MemberProfileScreen({ onBell, onEditProfile }: Props) {
   ];
 
   return (
-    <ScreenContainer edges={['top']} bg={colors.surface2}>
+    <ScreenContainer edges={['top']} bg={colors.pageBg}>
       <AppBar
         title="Profile"
         trailing={

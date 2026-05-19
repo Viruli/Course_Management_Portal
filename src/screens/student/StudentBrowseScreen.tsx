@@ -55,7 +55,7 @@ export function StudentBrowseScreen({ onCourse }: Props) {
   );
 
   return (
-    <ScreenContainer edges={['top']} bg={colors.surface2}>
+    <ScreenContainer edges={['top']} bg={colors.pageBg}>
       <AppBar
         title="Browse Courses"
         trailing={

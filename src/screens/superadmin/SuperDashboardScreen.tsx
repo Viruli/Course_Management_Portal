@@ -42,7 +42,7 @@ export function SuperDashboardScreen({ onTabChange, onBell, onOpenProfile }: Pro
   const pendingAdmins = adminUsers.filter((u) => u.status === 'pending').length;
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.surface2 }}>
+    <View style={{ flex: 1, backgroundColor: colors.pageBg }}>
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 24 }}>
         <SafeAreaView edges={['top']} style={styles.hero}>
           <View style={styles.heroGlow} pointerEvents="none" />

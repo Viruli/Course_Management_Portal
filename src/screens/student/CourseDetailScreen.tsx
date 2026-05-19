@@ -110,7 +110,7 @@ export function CourseDetailScreen({ courseId, course, batch, onBack, onPlay, on
   );
 
   return (
-    <ScreenContainer edges={['top']}>
+    <ScreenContainer edges={['top']} bg={colors.pageBg}>
       <AppBar
         transparent
         leading={<IconBtn onPress={onBack}><ArrowLeft size={20} color={colors.primary} /></IconBtn>}

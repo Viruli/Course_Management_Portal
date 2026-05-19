@@ -110,7 +110,7 @@ export function EnrolmentsScreen() {
   };
 
   return (
-    <ScreenContainer edges={['top']} bg={colors.surface2}>
+    <ScreenContainer edges={['top']} bg={colors.pageBg}>
       <AppBar
         title="Enrolment requests"
         subtitle={`${filtered.length} ${tabFilter}${selectedCourseId ? ' (filtered)' : ''}`}

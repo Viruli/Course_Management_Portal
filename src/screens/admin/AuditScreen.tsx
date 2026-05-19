@@ -144,7 +144,7 @@ export function AuditScreen() {
   };
 
   return (
-    <ScreenContainer edges={['top']} bg={colors.surface2}>
+    <ScreenContainer edges={['top']} bg={colors.pageBg}>
       <AppBar
         title="Audit log"
         trailing={

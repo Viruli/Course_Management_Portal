@@ -201,7 +201,7 @@ export function LessonPlayerScreen({ route, onBack, onComplete }: Props) {
   };
 
   return (
-    <ScreenContainer edges={['top']}>
+    <ScreenContainer edges={['top']} bg={colors.pageBg}>
       {/* Video / thumbnail */}
       <View style={styles.videoArea}>
         <View style={styles.videoTop}>

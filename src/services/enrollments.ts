@@ -18,6 +18,8 @@ export interface ApiAdminEnrollment {
   studentName?:  string;
   studentEmail?: string;
   courseTitle?:  string;
+  batchId?:      string;
+  batchName?:    string;
   submittedAt?:  string;
 }
 

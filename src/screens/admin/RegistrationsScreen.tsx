@@ -103,7 +103,7 @@ export function RegistrationsScreen() {
   };
 
   return (
-    <ScreenContainer edges={['top']} bg={colors.surface2}>
+    <ScreenContainer edges={['top']} bg={colors.pageBg}>
       <AppBar
         title="Registrations"
         subtitle={`${counts.pending} pending`}
