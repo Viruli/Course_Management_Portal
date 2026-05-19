@@ -29,7 +29,7 @@ export function SuperQueueScreen() {
   const pendingEnr = useMemo(() => enrolments.filter((e) => e.state === 'pending'), [enrolments]);
 
   return (
-    <ScreenContainer edges={['top']} bg={colors.surface2}>
+    <ScreenContainer edges={['top']} bg={colors.pageBg}>
       <AppBar
         title="Approvals queue"
         trailing={

@@ -5,12 +5,14 @@ import {
 } from 'react-native';
 import {
   ArrowLeft, ChevronDown, ChevronUp, Plus, Trash2, BookOpen,
-  Layers, FilePlus, GraduationCap, Hash,
+  Layers, FilePlus, GraduationCap, Hash, CalendarDays, Pencil,
+  Clock, Package,
 } from 'lucide-react-native';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { AppBar } from '../../components/AppBar';
 import { IconBtn } from '../../components/IconBtn';
 import { Button } from '../../components/Button';
+import { DatePickerInput } from '../../components/DatePickerInput';
 import type { Colors } from '../../theme/colors';
 import { useColors, useThemedStyles } from '../../theme/useThemedStyles';
 import { useCourseBuilderStore } from '../../store/courseBuilderStore';
@@ -23,7 +25,11 @@ import {
   youtubeIdFromInput,
 } from '../../services/subjects';
 import { listSemesters } from '../../services/semesters';
-import { updateCourse, publishCourse, getCourseById } from '../../services/courses';
+import {
+  updateCourse, publishCourse, getCourseById,
+  listAdminBatches, createAdminBatch, updateAdminBatch, deleteAdminBatch,
+  ApiAdminBatch,
+} from '../../services/courses';
 import { ApiError } from '../../services/api';
 import { toast } from '../../store/uiStore';
 import { DebugPanel } from '../../components/DebugPanel';
@@ -129,12 +135,32 @@ export function CourseBuilderScreen({ route, navigation }: Props) {
     hydrate()
       .catch(() => { if (!cancelled) toast.error('Failed to load course for editing.'); })
       .finally(() => { if (!cancelled) setHydrating(false); });
+
+    // Load batches in parallel
+    listAdminBatches(paramCourseId)
+      .then((r) => { if (!cancelled) setBatches(r.data ?? []); })
+      .catch(() => {});
+
     return () => { cancelled = true; };
   }, [route?.params?.courseId, courseId, loadExisting, loadFullCourse]);
+
+  // ── Batches state ─────────────────────────────────────────────────────────
+  const [batches,      setBatches]      = useState<ApiAdminBatch[]>([]);
+  const [batchModal,   setBatchModal]   = useState<'add' | { batch: ApiAdminBatch } | null>(null);
+  const [batchName,    setBatchName]    = useState('');
+  const [batchIntakeS, setBatchIntakeS] = useState('');
+  const [batchIntakeE, setBatchIntakeE] = useState('');
+  const [batchStartD,  setBatchStartD]  = useState('');
+  const [batchEndD,    setBatchEndD]    = useState('');
+  const [batchState,   setBatchState]   = useState<'draft' | 'open' | 'closed'>('draft');
+  const [batchError,   setBatchError]   = useState('');
+  const [batchSaving,  setBatchSaving]  = useState(false);
 
   // ── Add semester modal state ──────────────────────────────────────────────
   const [semModal,    setSemModal]    = useState(false);
   const [semTitle,    setSemTitle]    = useState('');
+  const [semOpenDate, setSemOpenDate] = useState('');
+  const [semEndDate,  setSemEndDate]  = useState('');
   const [semError,    setSemError]    = useState('');
   const [semSaving,   setSemSaving]   = useState(false);
 
@@ -165,9 +191,68 @@ export function CourseBuilderScreen({ route, navigation }: Props) {
 
   // ── API-backed mutations ──────────────────────────────────────────────────
 
+  // ── Batch operations ──────────────────────────────────────────────────────
+  const openAddBatch = () => {
+    if (!courseId) { toast.error('Save the course first.'); return; }
+    setBatchName(''); setBatchIntakeS(''); setBatchIntakeE('');
+    setBatchStartD(''); setBatchEndD(''); setBatchState('draft');
+    setBatchError('');
+    setBatchModal('add');
+  };
+
+  const openEditBatch = (batch: ApiAdminBatch) => {
+    setBatchName(batch.name);
+    setBatchIntakeS(batch.intakeStart?.slice(0, 10) ?? '');
+    setBatchIntakeE(batch.intakeEnd?.slice(0, 10) ?? '');
+    setBatchStartD(batch.startDate?.slice(0, 10) ?? '');
+    setBatchEndD(batch.endDate?.slice(0, 10) ?? '');
+    setBatchState(batch.state);
+    setBatchError('');
+    setBatchModal({ batch });
+  };
+
+  const onSubmitBatch = async () => {
+    if (!batchName.trim())    { setBatchError('Batch name is required.'); return; }
+    if (!batchIntakeS.trim()) { setBatchError('Enrollment start date is required.'); return; }
+    if (!batchIntakeE.trim()) { setBatchError('Enrollment end date is required.'); return; }
+    setBatchSaving(true); setBatchError('');
+    const payload = {
+      name:        batchName.trim(),
+      intakeStart: batchIntakeS.trim(),
+      intakeEnd:   batchIntakeE.trim(),
+      startDate:   batchStartD.trim() || null,
+      endDate:     batchEndD.trim()   || null,
+      state:       batchState,
+    };
+    try {
+      if (batchModal === 'add') {
+        const r = await createAdminBatch(courseId!, payload);
+        setBatches((prev) => [...prev, r.data]);
+        toast.success('Batch added.');
+      } else if (batchModal && typeof batchModal === 'object') {
+        const r = await updateAdminBatch(courseId!, batchModal.batch.id, payload);
+        setBatches((prev) => prev.map((b) => b.id === r.data.id ? r.data : b));
+        toast.success('Batch updated.');
+      }
+      setBatchModal(null);
+    } catch (err) {
+      if (err instanceof ApiError) setBatchError(`[${err.code}] ${err.message}`);
+      else setBatchError('Failed to save batch. Try again.');
+    } finally { setBatchSaving(false); }
+  };
+
+  const onDeleteBatch = async (batch: ApiAdminBatch) => {
+    try {
+      await deleteAdminBatch(courseId!, batch.id);
+      setBatches((prev) => prev.filter((b) => b.id !== batch.id));
+      toast.success('Batch removed.');
+    } catch { toast.error('Failed to delete batch.'); }
+  };
+
+  // ── Semester operations ───────────────────────────────────────────────────
   const onAddSemester = () => {
     if (!courseId) { toast.error('Save the course first.'); return; }
-    setSemTitle(''); setSemError('');
+    setSemTitle(''); setSemOpenDate(''); setSemEndDate(''); setSemError('');
     setSemModal(true);
   };
 
@@ -175,7 +260,10 @@ export function CourseBuilderScreen({ route, navigation }: Props) {
     if (!semTitle.trim()) { setSemError('Semester title is required.'); return; }
     setSemSaving(true); setSemError('');
     try {
-      const result = await createSemester(courseId!, { title: semTitle.trim() });
+      const payload: Parameters<typeof createSemester>[1] = { title: semTitle.trim() };
+      if (semOpenDate.trim()) payload.openDate = semOpenDate.trim();
+      if (semEndDate.trim())  payload.endDate  = semEndDate.trim();
+      const result = await createSemester(courseId!, payload);
       addSemester(result.data.id, result.data.title ?? semTitle.trim());
       setExpanded((p) => ({ ...p, [result.data.id]: true }));
       setSemModal(false);
@@ -281,7 +369,7 @@ export function CourseBuilderScreen({ route, navigation }: Props) {
   };
 
   return (
-    <ScreenContainer edges={['top']} bg={colors.surface2}>
+    <ScreenContainer edges={['top']} bg={colors.pageBg}>
       <AppBar
         title={isEditing ? 'Edit course' : 'New course'}
         subtitle={`${course.semesters.length} semesters · ${lessonCount} lessons`}
@@ -326,7 +414,75 @@ export function CourseBuilderScreen({ route, navigation }: Props) {
           </View>
         </View>
 
-        {/* Curriculum */}
+        {/* ── Section 2: Batches & timelines ─────────────────────────────── */}
+        <View style={styles.section}>
+          <View style={styles.sectionHead}>
+            <Text style={styles.sectionLabel}>Batches & timelines</Text>
+            <Text style={styles.muted}>{batches.length} batch{batches.length === 1 ? '' : 'es'}</Text>
+          </View>
+
+          {batches.length === 0 ? (
+            <View style={styles.emptyCurriculum}>
+              <View style={styles.emptyIco}>
+                <Package size={20} color={colors.bodyGreen} />
+              </View>
+              <Text style={styles.emptyTitle}>No batches yet</Text>
+              <Text style={styles.emptyBody}>
+                Add intake batches to define when students can enroll and when the course runs.
+              </Text>
+            </View>
+          ) : (
+            <View style={{ gap: 10 }}>
+              {batches.map((b) => (
+                <View key={b.id} style={styles.batchCard}>
+                  <View style={styles.batchCardHead}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.batchName}>{b.name}</Text>
+                    </View>
+                    {b.state === 'open'   && <View style={styles.badgeOpen}><Text style={styles.badgeOpenText}>Open</Text></View>}
+                    {b.state === 'closed' && <View style={styles.badgeClosed}><Text style={styles.badgeClosedText}>Closed</Text></View>}
+                    {b.state === 'draft'  && <View style={styles.badgeDraft}><Text style={styles.badgeDraftText}>Draft</Text></View>}
+                    <Pressable hitSlop={8} onPress={() => openEditBatch(b)} style={styles.batchBtn}>
+                      <Pencil size={13} color={colors.bodyGreen} />
+                    </Pressable>
+                    <Pressable hitSlop={8} onPress={() => onDeleteBatch(b)} style={styles.batchBtn}>
+                      <Trash2 size={13} color={colors.muted} />
+                    </Pressable>
+                  </View>
+
+                  <View style={styles.batchDateRow}>
+                    <CalendarDays size={12} color={colors.bodyGreen} />
+                    <Text style={styles.batchDateLabel}>Enrolment</Text>
+                    <Text style={styles.batchDateValue}>
+                      {b.intakeStart?.slice(0,10) ?? '—'} – {b.intakeEnd?.slice(0,10) ?? '—'}
+                    </Text>
+                  </View>
+
+                  {(b.startDate || b.endDate) ? (
+                    <View style={styles.batchDateRow}>
+                      <Clock size={12} color={colors.bodyGreen} />
+                      <Text style={styles.batchDateLabel}>Course</Text>
+                      <Text style={styles.batchDateValue}>
+                        {b.startDate?.slice(0,10) ?? '—'} – {b.endDate?.slice(0,10) ?? '—'}
+                      </Text>
+                    </View>
+                  ) : null}
+                </View>
+              ))}
+            </View>
+          )}
+
+          <Pressable
+            style={[styles.addSemester, !courseId && { opacity: 0.4 }]}
+            onPress={openAddBatch}
+            disabled={!courseId}
+          >
+            <Plus size={16} color={colors.primary} />
+            <Text style={styles.addSemesterText}>Add a batch</Text>
+          </Pressable>
+        </View>
+
+        {/* ── Section 3: Curriculum ────────────────────────────────────────── */}
         <View style={styles.section}>
           <View style={styles.sectionHead}>
             <Text style={styles.sectionLabel}>Curriculum</Text>
@@ -361,9 +517,16 @@ export function CourseBuilderScreen({ route, navigation }: Props) {
                         placeholderTextColor="rgba(255,255,255,0.4)"
                         style={styles.semesterTitle}
                       />
-                      <Text style={styles.semesterCount}>
-                        {sem.subjects.length} subj · {sem.subjects.reduce((n, s) => n + s.lessons.length, 0)} lsn
-                      </Text>
+                      <View style={{ alignItems: 'flex-end', gap: 1 }}>
+                        <Text style={styles.semesterCount}>
+                          {sem.subjects.length} subj · {sem.subjects.reduce((n, s) => n + s.lessons.length, 0)} lsn
+                        </Text>
+                        {((sem as any).openDate || (sem as any).endDate) ? (
+                          <Text style={styles.semesterDates}>
+                            {(sem as any).openDate?.slice(0,10) ?? '—'} – {(sem as any).endDate?.slice(0,10) ?? '—'}
+                          </Text>
+                        ) : null}
+                      </View>
                       <Pressable
                         hitSlop={8}
                         onPress={() => onRemoveSemester(sem.id)}
@@ -491,7 +654,81 @@ export function CourseBuilderScreen({ route, navigation }: Props) {
         </View>
       </View>
 
-      {/* Add semester modal */}
+      {/* ── Add / Edit batch modal ─────────────────────────────────────────── */}
+      <Modal transparent animationType="slide" visible={batchModal !== null} onRequestClose={() => setBatchModal(null)}>
+        <Pressable style={subStyles.backdrop} onPress={() => setBatchModal(null)}>
+          <Pressable style={subStyles.sheet} onPress={() => {}}>
+            <Text style={subStyles.title}>
+              {batchModal === 'add' ? 'Add batch' : 'Edit batch'}
+            </Text>
+
+            <TextInput
+              style={subStyles.input}
+              value={batchName}
+              onChangeText={(t) => { setBatchName(t); setBatchError(''); }}
+              placeholder="Batch name *  e.g. June 2026 Batch"
+              placeholderTextColor="#999"
+              autoFocus
+            />
+
+            <Text style={subStyles.groupLabel}>Enrolment window *</Text>
+            <View style={subStyles.dateRow}>
+              <DatePickerInput
+                style={{ flex: 1 }}
+                value={batchIntakeS}
+                onChange={(v) => { setBatchIntakeS(v); setBatchError(''); }}
+                placeholder="Start date"
+              />
+              <Text style={subStyles.dateSep}>–</Text>
+              <DatePickerInput
+                style={{ flex: 1 }}
+                value={batchIntakeE}
+                onChange={(v) => { setBatchIntakeE(v); setBatchError(''); }}
+                placeholder="End date"
+              />
+            </View>
+
+            <Text style={subStyles.groupLabel}>Course duration (optional)</Text>
+            <View style={subStyles.dateRow}>
+              <DatePickerInput
+                style={{ flex: 1 }}
+                value={batchStartD}
+                onChange={(v) => { setBatchStartD(v); setBatchError(''); }}
+                placeholder="Start date"
+              />
+              <Text style={subStyles.dateSep}>–</Text>
+              <DatePickerInput
+                style={{ flex: 1 }}
+                value={batchEndD}
+                onChange={(v) => { setBatchEndD(v); setBatchError(''); }}
+                placeholder="End date"
+              />
+            </View>
+
+            <Text style={subStyles.groupLabel}>State</Text>
+            <View style={subStyles.stateRow}>
+              {(['draft', 'open', 'closed'] as const).map((s) => (
+                <Pressable
+                  key={s}
+                  style={[subStyles.stateChip, batchState === s && subStyles.stateChipActive]}
+                  onPress={() => setBatchState(s)}
+                >
+                  <Text style={[subStyles.stateChipText, batchState === s && subStyles.stateChipTextActive]}>
+                    {s.charAt(0).toUpperCase() + s.slice(1)}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+
+            {batchError ? <Text style={subStyles.error}>{batchError}</Text> : null}
+            <Button full disabled={batchSaving} onPress={onSubmitBatch}>
+              {batchSaving ? 'Saving…' : batchModal === 'add' ? 'Add batch' : 'Save changes'}
+            </Button>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      {/* ── Add semester modal ─────────────────────────────────────────────── */}
       <Modal transparent animationType="slide" visible={semModal} onRequestClose={() => setSemModal(false)}>
         <Pressable style={subStyles.backdrop} onPress={() => setSemModal(false)}>
           <Pressable style={subStyles.sheet} onPress={() => {}}>
@@ -500,10 +737,26 @@ export function CourseBuilderScreen({ route, navigation }: Props) {
               style={subStyles.input}
               value={semTitle}
               onChangeText={(t) => { setSemTitle(t); setSemError(''); }}
-              placeholder="e.g. Semester 1"
+              placeholder="Semester title *"
               placeholderTextColor="#999"
               autoFocus
             />
+            <Text style={subStyles.groupLabel}>Semester timeline (optional)</Text>
+            <View style={subStyles.dateRow}>
+              <DatePickerInput
+                style={{ flex: 1 }}
+                value={semOpenDate}
+                onChange={(v) => { setSemOpenDate(v); setSemError(''); }}
+                placeholder="Opens"
+              />
+              <Text style={subStyles.dateSep}>–</Text>
+              <DatePickerInput
+                style={{ flex: 1 }}
+                value={semEndDate}
+                onChange={(v) => { setSemEndDate(v); setSemError(''); }}
+                placeholder="Ends"
+              />
+            </View>
             {semError ? <Text style={subStyles.error}>{semError}</Text> : null}
             <Button full disabled={semSaving} onPress={onSubmitSemester}>
               {semSaving ? 'Adding…' : 'Add semester'}
@@ -558,12 +811,20 @@ export function CourseBuilderScreen({ route, navigation }: Props) {
 }
 
 const subStyles = StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
-  sheet:    { backgroundColor: '#fff', borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 20, gap: 12 },
-  title:    { fontSize: 17, fontWeight: '700', color: '#152A24' },
-  input:    { backgroundColor: '#F5F5F5', borderRadius: 12, padding: 14, fontSize: 14, color: '#152A24' },
-  multi:    { minHeight: 70, textAlignVertical: 'top' as const },
-  error:    { fontSize: 12, color: '#E53E3E', fontWeight: '600' },
+  backdrop:           { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
+  sheet:              { backgroundColor: '#fff', borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 20, gap: 12 },
+  title:              { fontSize: 17, fontWeight: '700', color: '#152A24' },
+  input:              { backgroundColor: '#F5F5F5', borderRadius: 12, padding: 14, fontSize: 14, color: '#152A24' },
+  multi:              { minHeight: 70, textAlignVertical: 'top' as const },
+  error:              { fontSize: 12, color: '#E53E3E', fontWeight: '600' },
+  groupLabel:         { fontSize: 11, fontWeight: '700', color: '#6B7280', textTransform: 'uppercase' as const, letterSpacing: 0.5 },
+  dateRow:            { flexDirection: 'row' as const, alignItems: 'center', gap: 8 },
+  dateSep:            { fontSize: 16, color: '#9CA3AF', fontWeight: '600' },
+  stateRow:           { flexDirection: 'row' as const, gap: 8 },
+  stateChip:          { flex: 1, paddingVertical: 9, borderRadius: 10, backgroundColor: '#F3F4F6', alignItems: 'center' as const, borderWidth: 1, borderColor: '#E5E7EB' },
+  stateChipActive:    { backgroundColor: '#152A24', borderColor: '#152A24' },
+  stateChipText:      { fontSize: 13, fontWeight: '700', color: '#6B7280' },
+  stateChipTextActive:{ color: '#BCE955' },
 });
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
@@ -628,6 +889,22 @@ const createStyles = (colors: Colors) => StyleSheet.create({
     fontSize: 14, fontWeight: '700', padding: 0, letterSpacing: -0.2,
   },
   semesterCount: { color: 'rgba(255,255,255,0.5)', fontSize: 10, fontWeight: '600' },
+  semesterDates: { color: 'rgba(188,233,85,0.7)', fontSize: 9, fontWeight: '600' },
+
+  // Batch cards
+  batchCard:     { backgroundColor: colors.lightGray, borderRadius: 12, padding: 12, gap: 6, borderColor: colors.stroke, borderWidth: 1 },
+  batchCardHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  batchName:     { fontSize: 13, fontWeight: '700', color: colors.primary },
+  batchBtn:      { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface },
+  batchDateRow:  { flexDirection: 'row', alignItems: 'center', gap: 6, paddingLeft: 4 },
+  batchDateLabel:{ fontSize: 10, fontWeight: '600', color: colors.muted, textTransform: 'uppercase' as const, width: 56 },
+  batchDateValue:{ fontSize: 12, fontWeight: '600', color: colors.primary },
+  badgeOpen:     { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 9999, backgroundColor: 'rgba(61,181,95,0.15)' },
+  badgeOpenText: { fontSize: 10, fontWeight: '700', color: '#22C55E' },
+  badgeClosed:   { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 9999, backgroundColor: 'rgba(239,68,68,0.12)' },
+  badgeClosedText:{ fontSize: 10, fontWeight: '700', color: '#EF4444' },
+  badgeDraft:    { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 9999, backgroundColor: 'rgba(217,119,6,0.12)' },
+  badgeDraftText:{ fontSize: 10, fontWeight: '700', color: '#D97706' },
   headBtn: {
     width: 28, height: 28, borderRadius: 14,
     alignItems: 'center', justifyContent: 'center',

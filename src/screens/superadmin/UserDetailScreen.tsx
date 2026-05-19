@@ -6,8 +6,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   ArrowLeft, ShieldCheck, Shield, GraduationCap, Check,
   CircleSlash, RotateCcw, AlertTriangle, ChevronRight,
-  Mail, Calendar, Activity, ArrowUpRight, ArrowDownRight,
-  BookOpen,
+  Mail, Calendar, Activity, ArrowUpRight,
+  BookOpen, Users, Flag, Star,
 } from 'lucide-react-native';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { AppBar } from '../../components/AppBar';
@@ -32,8 +32,13 @@ interface Props {
   navigation: any;
 }
 
-const roleMeta: Record<AppRole, { Icon: any; label: string; desc: string }> = {
+type DisplayRole = 'member' | 'student' | 'leader' | 'g12' | 'admin' | 'super';
+
+const roleMeta: Record<DisplayRole, { Icon: any; label: string; desc: string }> = {
+  member:  { Icon: Users,         label: 'Member',      desc: 'Church member in a cell group.' },
   student: { Icon: GraduationCap, label: 'Student',     desc: 'Can browse courses, enrol and learn.' },
+  leader:  { Icon: Flag,          label: 'Leader',      desc: 'Runs a cell group and files reports.' },
+  g12:     { Icon: Star,          label: 'G12 Leader',  desc: 'Oversees leaders and creates cell groups.' },
   admin:   { Icon: Shield,        label: 'Admin',       desc: 'Can approve sign-ups and author courses.' },
   super:   { Icon: ShieldCheck,   label: 'Super Admin', desc: 'Full platform oversight + user management.' },
 };
@@ -116,20 +121,19 @@ export function UserDetailScreen({ route, navigation }: Props) {
   const displayRole   = apiUser?.role   ?? (user?.role === 'super' ? 'super_admin' : user?.role ?? 'student');
   const displayStatus = apiUser?.status ?? (user?.status === 'pending' ? 'pending_approval' : user?.status === 'suspended' ? 'suspended' : 'approved');
 
-  // Map role string → display metadata (handles both 'super_admin' and 'super').
-  const appRole: AppRole = displayRole === 'super_admin' ? 'super' : (displayRole as AppRole);
-  const meta    = roleMeta[appRole] ?? roleMeta.student;
+  // Map API role string → DisplayRole (handles both 'super_admin' and 'super').
+  const appRole: DisplayRole = displayRole === 'super_admin' ? 'super' : (displayRole as DisplayRole);
+  const meta     = roleMeta[appRole] ?? roleMeta.student;
   const RoleIcon = meta.Icon;
 
-  // Permission rules:
-  // - Super admin: full actions on all accounts + role management
-  // - Admin: view-only for other admins/super admins; can only act on students
-  const isViewingStudent = appRole === 'student';
-  // Super admin accounts cannot be suspended — there is only one super admin
-  // and suspending them would lock the platform.
-  const canManageAccount = appRole !== 'super' &&
-    (currentRole === 'super' || (currentRole === 'admin' && isViewingStudent));
-  const canChangeRole    = currentRole === 'super';
+  // Roles an admin can manage (suspend / reactivate / approve).
+  // Super admin accounts are excluded — suspending the only super admin would lock the platform.
+  const ADMIN_MANAGEABLE: DisplayRole[] = ['member', 'student', 'leader', 'g12'];
+  const isViewingStudent  = appRole === 'student';
+  const canManageAccount  =
+    appRole !== 'super' &&
+    (currentRole === 'super' || (currentRole === 'admin' && ADMIN_MANAGEABLE.includes(appRole)));
+  const canChangeRole     = currentRole === 'super';
 
   // useMemo is a hook — must be here, before any early returns.
   const suggestedRole: AppRole | null = useMemo(() => {
@@ -141,7 +145,7 @@ export function UserDetailScreen({ route, navigation }: Props) {
   // ── Early returns (all hooks already called above) ─────────────────────────
   if (apiLoading) {
     return (
-      <ScreenContainer edges={['top']}>
+      <ScreenContainer edges={['top']} bg={colors.pageBg}>
         <AppBar title="User" leading={<IconBtn onPress={() => navigation.goBack()}><ArrowLeft size={20} color={colors.primary} /></IconBtn>} />
         <ActivityIndicator color={colors.primary} style={{ marginTop: 40 }} />
       </ScreenContainer>
@@ -150,7 +154,7 @@ export function UserDetailScreen({ route, navigation }: Props) {
 
   if (!apiUser && !user) {
     return (
-      <ScreenContainer edges={['top']}>
+      <ScreenContainer edges={['top']} bg={colors.pageBg}>
         <AppBar title="User" leading={<IconBtn onPress={() => navigation.goBack()}><ArrowLeft size={20} color={colors.primary} /></IconBtn>} />
         <View style={{ padding: 24 }}>
           <Text style={{ color: colors.bodyGreen }}>User not found.</Text>
@@ -204,7 +208,7 @@ export function UserDetailScreen({ route, navigation }: Props) {
   };
 
   return (
-    <ScreenContainer edges={['top']} bg={colors.surface2}>
+    <ScreenContainer edges={['top']} bg={colors.pageBg}>
       <AppBar
         title="User"
         leading={<IconBtn onPress={() => navigation.goBack()}><ArrowLeft size={20} color={colors.primary} /></IconBtn>}
@@ -387,17 +391,17 @@ export function UserDetailScreen({ route, navigation }: Props) {
               <Text style={styles.sheetTitle}>Change role</Text>
               <Text style={styles.sheetSub}>{displayName} · {displayEmail}</Text>
               <View style={{ gap: 8, marginTop: 14 }}>
-                {(['student', 'admin', 'super'] as AppRole[]).map((r) => {
+                {(['student', 'admin', 'super'] as DisplayRole[]).map((r) => {
                   const m = roleMeta[r];
                   const Icon = m.Icon;
-                  const isCurrent = r === appRole;
+                  const isCurrent = (r as DisplayRole) === appRole;
                   // For the Super Admin row, surface that the role is
                   // exclusive and currently held by someone else.
                   const isTransfer = r === 'super' && !!currentSuper && currentSuper.uid !== user?.uid;
                   return (
                     <Pressable
                       key={r}
-                      onPress={() => handleRoleChosen(r)}
+                      onPress={() => handleRoleChosen(r as AppRole)}
                       disabled={isCurrent}
                       style={[
                         styles.roleOption,

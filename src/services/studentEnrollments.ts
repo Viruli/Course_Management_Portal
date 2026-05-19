@@ -1,5 +1,28 @@
 import { apiFetch, ApiResult } from './api';
 
+// ── V2 Batch (intake cohort) ──────────────────────────────────────────────────
+export type BatchState = 'draft' | 'open' | 'closed';
+
+export interface ApiCourseBatch {
+  id:          string;
+  courseId:    string;
+  name:        string;
+  intakeStart: string;   // ISO date — enrolment window opens
+  intakeEnd:   string;   // ISO date — enrolment window closes
+  startDate?:  string;   // ISO date — course begins for this cohort
+  endDate?:    string;   // ISO date — course ends for this cohort
+  state:       BatchState;
+  createdAt:   string;
+  updatedAt:   string;
+}
+
+export function listCourseBatches(courseId: string): Promise<ApiResult<ApiCourseBatch[]>> {
+  return apiFetch<ApiCourseBatch[]>(`/courses/${courseId}/batches`, {
+    method: 'GET',
+    tag:    'enrollment.listBatches',
+  });
+}
+
 // The GET /me/enrollments response (§8.2) returns IDs and timestamps only.
 // courseTitle is not in the spec — kept optional in case the backend adds it.
 export interface ApiEnrollment {
@@ -22,11 +45,11 @@ interface PaginatedEnrollments {
   total:      number;
 }
 
-export function enrollInCourse(courseId: string): Promise<ApiResult<ApiEnrollment>> {
-  return apiFetch<ApiEnrollment>(`/courses/${courseId}/enroll`, {
+export function enrollInCourse(courseId: string, batchId?: string): Promise<ApiResult<ApiEnrollment>> {
+  return apiFetch<ApiEnrollment>('/enrollments', {
     method: 'POST',
     tag:    'enrollment.enroll',
-    // No body — the API takes no request body for enrolment
+    body:   { courseId, ...(batchId ? { batchId } : {}) },
   });
 }
 

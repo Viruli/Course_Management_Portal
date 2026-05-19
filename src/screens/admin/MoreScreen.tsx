@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import {
   ChevronRight, Shield, BookOpen, History, Users, Megaphone, Settings, LifeBuoy,
-  LogOut, ShieldCheck, Pencil,
+  LogOut, ShieldCheck, Pencil, Flag,
 } from 'lucide-react-native';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { AppBar } from '../../components/AppBar';
@@ -22,10 +22,11 @@ interface Props {
   onOpenCourses: () => void;
   onOpenStudents?: () => void;
   onOpenAdmins?: () => void;
+  onOpenLeaders?: () => void;
   onEditProfile: () => void;
 }
 
-export function MoreScreen({ role, onOpenAudit, onOpenCourses, onOpenStudents, onOpenAdmins, onEditProfile }: Props) {
+export function MoreScreen({ role, onOpenAudit, onOpenCourses, onOpenStudents, onOpenAdmins, onOpenLeaders, onEditProfile }: Props) {
   const colors = useColors();
   const styles = useThemedStyles(createStyles);
   const isSuper    = role === 'super';
@@ -38,11 +39,12 @@ export function MoreScreen({ role, onOpenAudit, onOpenCourses, onOpenStudents, o
   const [signingOut, setSigningOut] = useState(false);
 
   const baseItems = [
-    { Icon: BookOpen,  label: 'Courses',        sub: '18 published · 3 drafts',   onPress: onOpenCourses },
-    { Icon: Users,     label: 'Users',           sub: 'View and manage users',     onPress: onOpenStudents ?? (() => toast.info('User directory coming soon.')) },
-    { Icon: Megaphone, label: 'Announcements',  sub: 'Send platform updates',     onPress: () => toast.info('Announcements composer coming soon.') },
-    { Icon: Settings,  label: 'Settings',       sub: 'Account, security, prefs',  onPress: onEditProfile },
-    { Icon: LifeBuoy,  label: 'Help & support', sub: 'Contact us, FAQ',           onPress: () => toast.info('Support reachable at help@edupath.lk.') },
+    { Icon: BookOpen,  label: 'Courses',        sub: '18 published · 3 drafts',       onPress: onOpenCourses },
+    { Icon: Users,     label: 'Users',           sub: 'View and manage users',         onPress: onOpenStudents ?? (() => toast.info('User directory coming soon.')) },
+    { Icon: Flag,      label: 'Leaders',         sub: 'Promote members or add new',    onPress: onOpenLeaders ?? (() => toast.info('Leader management coming soon.')) },
+    { Icon: Megaphone, label: 'Announcements',  sub: 'Send platform updates',         onPress: () => toast.info('Announcements composer coming soon.') },
+    { Icon: Settings,  label: 'Settings',       sub: 'Account, security, prefs',      onPress: onEditProfile },
+    { Icon: LifeBuoy,  label: 'Help & support', sub: 'Contact us, FAQ',               onPress: () => toast.info('Support reachable at help@edupath.lk.') },
   ];
 
   const handleSignOut = async () => {
@@ -66,7 +68,7 @@ export function MoreScreen({ role, onOpenAudit, onOpenCourses, onOpenStudents, o
     : baseItems;
 
   return (
-    <ScreenContainer edges={['top']} bg={colors.surface2}>
+    <ScreenContainer edges={['top']} bg={colors.pageBg}>
       <AppBar title="More" />
       <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
         <Pressable style={styles.userCard} onPress={onEditProfile}>
