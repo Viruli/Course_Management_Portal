@@ -4,16 +4,25 @@ import { apiFetch, ApiResult } from './api';
 export type BatchState = 'draft' | 'open' | 'closed';
 
 export interface ApiCourseBatch {
-  id:          string;
-  courseId:    string;
-  name:        string;
-  intakeStart: string;   // ISO date — enrolment window opens
-  intakeEnd:   string;   // ISO date — enrolment window closes
-  startDate?:  string;   // ISO date — course begins for this cohort
-  endDate?:    string;   // ISO date — course ends for this cohort
-  state:       BatchState;
-  createdAt:   string;
-  updatedAt:   string;
+  id:           string;
+  courseId:     string;
+  name:         string;
+  intakeStart:  string;          // ISO date — enrolment window opens
+  intakeEnd:    string;          // ISO date — enrolment window closes
+  capacity?:    number | null;   // v2.3 — optional max student cap
+  startDate?:   string;          // v1 compat — course start date
+  endDate?:     string;          // v1 compat — course end date
+  state:        BatchState;
+  createdAt:    string;
+  updatedAt:    string;
+}
+
+// Student-facing batch list — open batches only
+export function listOpenBatches(courseId: string): Promise<ApiResult<ApiCourseBatch[]>> {
+  return apiFetch<ApiCourseBatch[]>(`/courses/${courseId}/batches?state=open`, {
+    method: 'GET',
+    tag:    'batches.list',
+  });
 }
 
 export function listCourseBatches(courseId: string): Promise<ApiResult<ApiCourseBatch[]>> {
@@ -28,15 +37,23 @@ export function listCourseBatches(courseId: string): Promise<ApiResult<ApiCourse
 export interface ApiEnrollment {
   id:           string;
   courseId:     string;
-  studentUid:   string;
-  state:        'pending' | 'approved' | 'rejected' | 'withdrawn';
-  reason?:      string | null;
-  approvedAt?:  string | null;
-  rejectedAt?:  string | null;
-  withdrawnAt?: string | null;
+  courseName?:  string | null;   // v2.3 — backend may embed
+  courseTitle?: string | null;   // v1 compat alias
+  batchId?:     string | null;   // v2.3 — required for progress calls
+  batchName?:   string | null;   // v2.3 — display label
+  userUid?:     string;          // v2.3 field name (was studentUid)
+  studentUid?:  string;          // v1 compat
+  // v2.3 uses 'status'; v1 used 'state' — handle both
+  status?:      'pending' | 'approved' | 'rejected' | 'withdrawn';
+  state?:       'pending' | 'approved' | 'rejected' | 'withdrawn';
+  enrolledAt?:  string | null;
   createdAt:    string;
   updatedAt:    string;
-  courseTitle?: string;   // optional — backend may include this
+}
+
+/** Normalise v1 `state` → v2.3 `status` so callers only check one field */
+export function enrollmentStatus(e: ApiEnrollment): 'pending' | 'approved' | 'rejected' | 'withdrawn' {
+  return e.status ?? e.state ?? 'pending';
 }
 
 interface PaginatedEnrollments {
@@ -55,7 +72,8 @@ export function enrollInCourse(courseId: string, batchId?: string): Promise<ApiR
 
 export function listMyEnrollments(cursor?: string): Promise<ApiResult<PaginatedEnrollments>> {
   const qs = cursor ? `?limit=50&cursor=${cursor}` : '?limit=50';
-  return apiFetch<PaginatedEnrollments>(`/me/enrollments${qs}`, {
+  // v2.3 uses /enrollments/mine (v1 alias /me/enrollments still works)
+  return apiFetch<PaginatedEnrollments>(`/enrollments/mine${qs}`, {
     method: 'GET',
     tag:    'enrollment.list',
   });

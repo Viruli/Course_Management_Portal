@@ -21,9 +21,10 @@ export interface ApiCourseProgress {
   lastAccessedSubjectId:  string | null;
 }
 
-interface ProgressPayload {
+export interface ProgressPayload {
   courseId:   string;
   semesterId: string;
+  batchId?:   string;   // required by API v2.3; screens pass this from Sprint 3
 }
 
 export function markSubjectComplete(

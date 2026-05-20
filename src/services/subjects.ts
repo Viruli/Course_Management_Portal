@@ -19,20 +19,22 @@ export interface ApiSubject {
   updatedAt:      string;
 }
 
-// The deployed backend's Lesson uses a full `url` field (v1.1.0 semantics),
-// not the `youtubeVideoId` shape claimed by the v1.2.0 doc.
+// v2.3: backend stores 11-char `youtubeVideoId`. v1 backends returned full `url`.
+// Both fields kept so LessonPlayerScreen can extract the ID from either.
 export interface ApiLesson {
-  id:          string;
-  subjectId:   string;
-  courseId:    string;
-  semesterId:  string;
-  title:       string;
-  description: string;
-  url:         string;
-  order:       number;
-  deletedAt:   string | null;
-  createdAt:   string;
-  updatedAt:   string;
+  id:              string;
+  subjectId:       string;
+  courseId:        string;
+  semesterId:      string;
+  title:           string;
+  description:     string;
+  youtubeVideoId:  string | null;   // v2.3 canonical field
+  url?:            string;          // v1 compat — full YouTube URL
+  attachmentIds?:  string[];
+  order:           number;
+  deletedAt:       string | null;
+  createdAt:       string;
+  updatedAt:       string;
 }
 
 // ─── Subject CRUD ────────────────────────────────────────────────────────────
