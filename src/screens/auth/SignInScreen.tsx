@@ -9,6 +9,7 @@ import { AppBar } from '../../components/AppBar';
 import type { Colors } from '../../theme/colors';
 import { useColors, useThemedStyles } from '../../theme/useThemedStyles';
 import { loginUser, trackLoginFailure } from '../../services/auth';
+import { registerFcmToken } from '../../services/profile';
 import { ApiError } from '../../services/api';
 import { useAppStore } from '../../store/appStore';
 import { useProfileStore } from '../../store/profileStore';
@@ -21,15 +22,6 @@ interface Props {
   onBack: () => void;
   onForgotPassword: (email: string) => void;
 }
-
-// ─── Frontend-only mock logins (Leader + G12) ────────────────────────────────
-// Lets us preview the Leader/G12 dashboards before backend integration lands.
-// These bypass Firebase entirely — no real account is required.
-const MOCK_LOGINS: Record<string, { role: 'leader' | 'g12'; firstName: string; lastName: string; uid: string }> = {
-  'leader@tccr.lk': { role: 'leader', firstName: 'Sahan',          lastName: 'Wijeratne', uid: 'mock-leader' },
-  'g12@tccr.lk':    { role: 'g12',    firstName: 'Pastor Roshan',  lastName: 'F.',         uid: 'mock-g12'    },
-};
-const MOCK_PASSWORD = 'tccr1234';
 
 function firebaseErrorMessage(code: string): string {
   switch (code) {
@@ -64,37 +56,13 @@ export function SignInScreen({ onSubmit, onSwitchToSignUp, onBack, onForgotPassw
     setSubmitting(true);
     setAuthError(null);
 
-    // Mock-login shortcut: bypass Firebase for the preview-only Leader/G12 accounts.
-    const mock = MOCK_LOGINS[email.trim().toLowerCase()];
-    if (mock) {
-      if (password !== MOCK_PASSWORD) {
-        setAuthError('Incorrect password.');
-        setSubmitting(false);
-        return;
-      }
-      const now = new Date().toISOString();
-      setProfile({
-        uid:             mock.uid,
-        email:           email.trim().toLowerCase(),
-        role:            'admin',                 // satisfies ApiUserProfile typing; not used for routing
-        roles:           ['admin'],
-        status:          'approved',
-        firstName:       mock.firstName,
-        lastName:        mock.lastName,
-        profilePhotoUrl: null,
-        createdAt:       now,
-        updatedAt:       now,
-      });
-      setRole(mock.role);
-      setSubmitting(false);
-      onSubmit();
-      return;
-    }
-
     try {
       const { role, profile } = await loginUser(email.trim(), password);
       setProfile(profile);
       setRole(role);
+      // Fire-and-forget FCM token registration — never blocks sign-in
+      // TODO: replace stub with real expo-notifications token when custom dev client available
+      registerFcmToken('expo-go-stub-token');
       onSubmit();
     } catch (err) {
       const errCode = (err as { code?: string }).code;
@@ -188,10 +156,10 @@ export function SignInScreen({ onSubmit, onSwitchToSignUp, onBack, onForgotPassw
           </View>
 
           <View style={styles.socialRow}>
-            <Pressable style={styles.socialBtn} onPress={() => toast.info('Apple sign-in coming soon.')}>
+            <Pressable style={styles.socialBtn} onPress={() => toast.info('Apple sign-in requires an updated app build.')}>
               <Text style={styles.socialBtnText}>🍎  Apple</Text>
             </Pressable>
-            <Pressable style={styles.socialBtn} onPress={() => toast.info('Google sign-in coming soon.')}>
+            <Pressable style={styles.socialBtn} onPress={() => toast.info('Google sign-in requires an updated app build.')}>
               <Text style={styles.socialBtnText}>G  Google</Text>
             </Pressable>
           </View>
