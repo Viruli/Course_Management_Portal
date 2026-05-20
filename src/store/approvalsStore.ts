@@ -10,6 +10,7 @@ import {
   BulkApproveResult,
   bulkApproveRegistrations as apiBulkApprove,
 } from '../services/registrations';
+import { getUserById } from '../services/userManagement';
 import {
   ApiAdminEnrollment,
   listAdminEnrollments,
@@ -61,27 +62,49 @@ export const useApprovalsStore = create<State>((set, get) => ({
         ? raw
         : (raw?.items ?? []);
 
-      // Map V2 role request → ApiRegistration shape so the UI renders unchanged.
-      // Backend embeds requester details — field names vary; cover all patterns.
-      const mapped: ApiRegistration[] = items.map((r) => {
-        const raw     = r as any;
-        // Nested object variants: { user: {...} } or { requester: {...} }
-        const nested  = raw.user ?? raw.requester ?? raw.member ?? {};
-        // Flat name variants
-        const fullName   = raw.requesterName  ?? raw.userName ?? nested.name  ?? '';
-        const firstName  = raw.firstName  ?? nested.firstName  ?? nested.first_name  ?? fullName.split(' ')[0]  ?? '';
-        const lastName   = raw.lastName   ?? nested.lastName   ?? nested.last_name   ?? fullName.split(' ').slice(1).join(' ') ?? '';
-        const email      = raw.email      ?? nested.email      ?? raw.requesterEmail ?? raw.userEmail ?? '';
+      // Extract name/email from whatever the backend embeds (many field names seen)
+      function extractUserInfo(r: any): { firstName: string; lastName: string; email: string } {
+        const nested   = r.user ?? r.requester ?? r.member ?? {};
+        const fullName = r.requesterName ?? r.userName ?? nested.name ?? '';
+        return {
+          firstName: r.firstName ?? nested.firstName ?? nested.first_name ?? fullName.split(' ')[0] ?? '',
+          lastName:  r.lastName  ?? nested.lastName  ?? nested.last_name  ?? fullName.split(' ').slice(1).join(' ') ?? '',
+          email:     r.email     ?? nested.email     ?? r.requesterEmail  ?? r.userEmail ?? '',
+        };
+      }
+
+      // First pass — build from embedded data
+      let mapped: ApiRegistration[] = items.map((r) => {
+        const { firstName, lastName, email } = extractUserInfo(r as any);
         return {
           id:          r.id,
           studentUid:  r.requesterUid,
           firstName,
           lastName,
           email,
-          state:       r.status,   // V2 'status' → V1 'state' for UI compat
+          state:       r.status as any,
           submittedAt: r.createdAt,
         };
       });
+
+      // Second pass — for items still missing name/email, fetch GET /users/:uid
+      const missing = mapped.filter((m) => !m.firstName && !m.email);
+      if (missing.length > 0) {
+        const userResults = await Promise.allSettled(
+          missing.map((m) => getUserById(m.studentUid)),
+        );
+        userResults.forEach((res, i) => {
+          if (res.status !== 'fulfilled') return;
+          const u   = res.value.data;
+          const idx = mapped.findIndex((m) => m.id === missing[i].id);
+          if (idx === -1) return;
+          mapped = mapped.map((m, j) =>
+            j === idx
+              ? { ...m, firstName: u.firstName, lastName: u.lastName, email: u.email }
+              : m,
+          );
+        });
+      }
 
       set((s) => ({
         registrationsByStatus: {
