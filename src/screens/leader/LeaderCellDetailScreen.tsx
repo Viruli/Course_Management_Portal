@@ -24,6 +24,7 @@ import { getCellById, getCellMembers, ApiCellGroup, ApiCellMember } from '../../
 import { listCellReports, ApiCellReport } from '../../services/cellReports';
 import { ApiError } from '../../services/api';
 import { toast } from '../../store/uiStore';
+import { SectionHeader } from '../../components/SectionHeader';
 import type { Colors } from '../../theme/colors';
 import { useColors, useThemedStyles } from '../../theme/useThemedStyles';
 
@@ -60,8 +61,11 @@ export function LeaderCellDetailScreen({
       ]);
       if (cancelled) return;
       if (cellRes.status === 'fulfilled')    setCell(cellRes.value.data);
-      if (membersRes.status === 'fulfilled') setMembers(membersRes.value.data.items);
-      if (reportsRes.status === 'fulfilled') setReports(reportsRes.value.data.items);
+      if (membersRes.status === 'fulfilled') setMembers(membersRes.value.data.items ?? []);
+      if (reportsRes.status === 'fulfilled') {
+        const raw = reportsRes.value.data as any;
+        setReports(Array.isArray(raw) ? raw : (raw?.items ?? raw?.reports ?? []));
+      }
       if (cellRes.status === 'rejected') {
         const err = cellRes.reason;
         if (err instanceof ApiError && err.code === 'CELL_NOT_FOUND') {
@@ -154,35 +158,58 @@ export function LeaderCellDetailScreen({
           )}
 
           {tab === 'members' && (
-            members.length === 0 ? (
-              <EmptyState icon="Users" title="No members yet" body="Add members to this cell to see them here." />
-            ) : (
-              <View style={styles.listCard}>
-                {members.map((m, i) => {
-                  const name = m.displayName;
-                  const isLeader = false; // role not returned by API — leader is identified by leaderUid on cell
-                  return (
-                    <View
-                      key={m.uid}
-                      style={[styles.listRow, i < members.length - 1 && styles.listRowBorder]}
-                    >
-                      <Avatar size={36} name={name} variant={isLeader ? 'dark' : 'default'} />
-                      <View style={styles.grow}>
-                        <Text style={styles.cardTitle}>{name}</Text>
-                        <Text style={styles.muted}>{isLeader ? 'Cell leader' : 'Member'}</Text>
-                      </View>
-                      {isLeader && (
-                        <View style={styles.leaderBadge}>
-                          <ShieldCheck size={10} color={colors.primary} />
-                          <Text style={styles.leaderBadgeText}>Leader</Text>
+            <>
+              {!readOnly && (
+                <SectionHeader
+                  title={`${members.length} member${members.length !== 1 ? 's' : ''}`}
+                  actionLabel="Add member"
+                  onAction={onAddMembers}
+                />
+              )}
+
+              {members.length === 0 ? (
+                <EmptyState
+                  icon="Users"
+                  title="No members yet"
+                  body={readOnly ? 'No members in this cell.' : 'Tap the button below to add your first member.'}
+                />
+              ) : (
+                <View style={styles.listCard}>
+                  {members.map((m, i) => {
+                    const name     = m.displayName;
+                    const isLeader = cell?.leaderUid === m.uid;
+                    return (
+                      <View
+                        key={m.uid}
+                        style={[styles.listRow, i < members.length - 1 && styles.listRowBorder]}
+                      >
+                        <Avatar size={36} name={name} variant={isLeader ? 'dark' : 'default'} />
+                        <View style={styles.grow}>
+                          <Text style={styles.cardTitle}>{name}</Text>
+                          <Text style={styles.muted}>{isLeader ? 'Cell leader' : 'Member'}</Text>
                         </View>
-                      )}
-                      {null /* isNew not returned by this endpoint */}
-                    </View>
-                  );
-                })}
-              </View>
-            )
+                        {isLeader && (
+                          <View style={styles.leaderBadge}>
+                            <ShieldCheck size={10} color={colors.primary} />
+                            <Text style={styles.leaderBadgeText}>Leader</Text>
+                          </View>
+                        )}
+                      </View>
+                    );
+                  })}
+                </View>
+              )}
+
+              {/* Always-visible Add member button at the bottom of the Members tab */}
+              {!readOnly && (
+                <Pressable style={styles.addMemberBtn} onPress={onAddMembers}>
+                  <View style={styles.addMemberIco}>
+                    <UserPlus size={16} color={colors.primary} />
+                  </View>
+                  <Text style={styles.addMemberText}>Add member</Text>
+                </Pressable>
+              )}
+            </>
           )}
         </ScrollView>
       )}
@@ -225,4 +252,18 @@ const createStyles = (colors: Colors) => StyleSheet.create({
     backgroundColor: 'rgba(188,233,85,0.20)',
   },
   leaderBadgeText: { fontSize: 10, fontWeight: '700', color: colors.primary },
+
+  addMemberBtn: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
+    backgroundColor: colors.surface,
+    borderColor: colors.stroke, borderWidth: 1.5,
+    borderStyle: 'dashed', borderRadius: 14,
+    paddingVertical: 14,
+  },
+  addMemberIco: {
+    width: 28, height: 28, borderRadius: 14,
+    backgroundColor: colors.lightGray,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  addMemberText: { fontSize: 13, fontWeight: '700', color: colors.primary },
 });

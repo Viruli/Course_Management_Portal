@@ -18,6 +18,7 @@ import { IconBtn } from '../../components/IconBtn';
 import { SectionHeader } from '../../components/SectionHeader';
 import { Tabs } from '../../components/Tabs';
 import { EmptyState } from '../../components/EmptyState';
+import { DebugPanel } from '../../components/DebugPanel';
 import { listMyCells, listAllCells, ApiCellGroup } from '../../services/cellGroups';
 import { ApiError } from '../../services/api';
 import { toast } from '../../store/uiStore';
@@ -73,12 +74,14 @@ export function LeaderCellsScreen({
       ]);
       if (cancelled) return;
       if (mineResult.status === 'fulfilled' && mineResult.value) {
-        setMyCells(mineResult.value.data.items);
+        const raw = mineResult.value.data as any;
+        setMyCells(Array.isArray(raw) ? raw : (raw?.items ?? raw?.cells ?? []));
       } else if (mineResult.status === 'rejected') {
         toast.error('Failed to load cells.');
       }
       if (oversightResult.status === 'fulfilled' && oversightResult.value) {
-        setOtherCells(oversightResult.value.data.items);
+        const raw = oversightResult.value.data as any;
+        setOtherCells(Array.isArray(raw) ? raw : (raw?.items ?? raw?.cells ?? []));
       }
       setLoading(false);
     };
@@ -246,6 +249,8 @@ export function LeaderCellsScreen({
             ))}
           </View>
         </View>
+
+        <DebugPanel tags={['cells.listMine', 'cells.listAll']} title="Cells debug" />
       </ScrollView>
     </View>
   );

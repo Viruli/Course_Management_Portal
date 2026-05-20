@@ -31,10 +31,11 @@ export interface ApiCellMember {
 }
 
 export interface CreateCellPayload {
-  name:         string;
-  type:         CellType;
-  area:         string;
+  name:          string;
+  type:          CellType;
+  area:          string;
   g12LeaderUid?: string;
+  meetingDate?:  string; // ISO date string
 }
 
 export type UpdateCellPayload = Partial<CreateCellPayload>;

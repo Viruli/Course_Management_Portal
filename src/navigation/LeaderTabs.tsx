@@ -159,8 +159,9 @@ export function LeaderTabs() {
       </Stack.Screen>
 
       <Stack.Screen name="EditCell">
-        {({ navigation }) => (
+        {({ navigation, route }) => (
           <LeaderEditCellScreen
+            cellId={(route.params as any)?.cellId}
             onBack={() => navigation.goBack()}
             onSave={() => {
               toast.success('Cell saved.');
@@ -171,8 +172,9 @@ export function LeaderTabs() {
       </Stack.Screen>
 
       <Stack.Screen name="AddMembers">
-        {({ navigation }) => (
+        {({ navigation, route }) => (
           <LeaderAddMembersScreen
+            cellId={(route.params as any)?.cellId}
             onBack={() => navigation.goBack()}
             onDone={() => {
               toast.success('Members added.');
