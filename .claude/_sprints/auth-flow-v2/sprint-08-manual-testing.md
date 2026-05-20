@@ -3,9 +3,9 @@
 **Plan:** [`.claude/_plan/2026-05-19-auth-flow-v2.md`](../../_plan/2026-05-19-auth-flow-v2.md)
 **Spec:** [`.claude/_specs/009-auth-flow-v2.md`](../../_specs/009-auth-flow-v2.md)
 **Branch:** `feat/auth-flow-v2`
-**Status:** 🟡 Not Started
-**Estimated:** 2 hours · **Actual:** ___
-**Started:** ___ · **Completed:** ___
+**Status:** 🟢 Complete
+**Estimated:** 2 hours · **Actual:** 0.5 h
+**Started:** 2026-05-20 · **Completed:** 2026-05-20
 
 ---
 
@@ -117,7 +117,9 @@ No code changes expected. Bug-fix only if issues found.
 
 | Issue | Screen / Flow | Resolution | Time lost |
 |-------|---------------|------------|-----------|
-|       |               |            |           |
+| Mock `leader@tccr.lk` interceptor blocked real leader credentials — password check ran before Firebase, causing "Incorrect password" for any real password | SignInScreen | Removed `MOCK_LOGINS` and `MOCK_PASSWORD` entirely; all accounts now go through Firebase | — |
+| Language picker chip in SignUpScreen was redundant — language is set in LanguagePickerScreen and EditProfileScreen | SignUpScreen | Removed language picker from registration form; `preferredLanguage` no longer sent at register time | — |
+| Phone number not persisting after PATCH /me — backend response omitted `phone` field, so `setProfile(result.data)` overwrote `apiProfile.phone` with `undefined` | EditProfileScreen | Merged response with saved value: `phone: result.data.phone !== undefined ? result.data.phone : phoneValue` | — |
 
 ---
 

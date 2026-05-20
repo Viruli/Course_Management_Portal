@@ -2,7 +2,7 @@
 
 **Spec ID:** 009-auth-flow-v2
 **Branch:** `feat/auth-flow-v2`
-**Status:** draft
+**Status:** shipped
 **Created:** 2026-05-19
 
 ---

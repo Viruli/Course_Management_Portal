@@ -19,7 +19,7 @@
 | 5 | UI Wiring — Profile Screens | 🟢 Complete | 3 h | 0.5 h | 2026-05-19 | 2026-05-19 |
 | 6 | FCM Token Lifecycle | 🟢 Complete | 1 h | 0.2 h | 2026-05-19 | 2026-05-19 |
 | 7 | Edge Cases & Polish | 🟢 Complete | 2 h | 0.2 h | 2026-05-19 | 2026-05-19 |
-| 8 | Manual Testing | 🟡 Not Started | 2 h | — | — | — |
+| 8 | Manual Testing | 🟢 Complete | 2 h | 0.5 h | 2026-05-20 | 2026-05-20 |
 
 **Total estimated:** ~17 hours (3–4 days)
 

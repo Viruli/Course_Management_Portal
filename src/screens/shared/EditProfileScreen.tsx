@@ -152,13 +152,18 @@ export function EditProfileScreen({ role, onBack }: Props) {
     try {
       // Step 1: Save name + phone via PATCH /me (when apiProfile exists)
       if (apiProfile) {
+        const phoneValue = phone.trim() || null;
         const result = await updateMyProfile({
           firstName:         firstName.trim() || apiProfile.firstName,
           lastName:          lastName.trim()  || apiProfile.lastName,
-          phone:             phone.trim() || null,
+          phone:             phoneValue,
           preferredLanguage: preferredLanguage,
         });
-        setProfile(result.data);
+        // Merge: if the backend response omits `phone`, fall back to what we saved
+        setProfile({
+          ...result.data,
+          phone: result.data.phone !== undefined ? result.data.phone : phoneValue,
+        });
       } else {
         // Mock update when real auth not yet wired
         update(role, {

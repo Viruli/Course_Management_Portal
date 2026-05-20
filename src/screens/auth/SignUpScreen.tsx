@@ -24,20 +24,12 @@ const EMAIL_RULE    = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 type FieldName = 'firstName' | 'lastName' | 'email' | 'password' | 'confirm';
 
-type LangCode = 'en' | 'si' | 'ta';
-const LANGUAGES: { code: LangCode; label: string }[] = [
-  { code: 'en', label: 'English' },
-  { code: 'si', label: 'සිංහල'  },
-  { code: 'ta', label: 'தமிழ்'  },
-];
-
 export function SignUpScreen({ onSubmit, onSwitchToSignIn, onBack }: Props) {
   const colors = useColors();
   const styles = useThemedStyles(createStyles);
 
   const [firstName, setFirstName] = useState('');
   const [lastName,  setLastName]  = useState('');
-  const [preferredLanguage, setPreferredLanguage] = useState<LangCode>('en');
   const [email,     setEmail]     = useState('');
   const [password,  setPassword]  = useState('');
   const [confirm,   setConfirm]   = useState('');
@@ -84,7 +76,6 @@ export function SignUpScreen({ onSubmit, onSwitchToSignIn, onBack }: Props) {
         lastName:  lastName.trim(),
         email:     email.trim(),
         password,
-        preferredLanguage,
       });
       // V2: account created as active Member — navigate to sign in
       toast.success('Account created. Sign in to continue.');
@@ -122,27 +113,6 @@ export function SignUpScreen({ onSubmit, onSwitchToSignIn, onBack }: Props) {
           <Text style={styles.sub}>Join TCCR — you're part of the community straight away.</Text>
 
           <View style={styles.fields}>
-            {/* Language picker */}
-            <View>
-              <Text style={styles.langLabel}>Language</Text>
-              <View style={styles.langRow}>
-                {LANGUAGES.map((l) => {
-                  const active = preferredLanguage === l.code;
-                  return (
-                    <Pressable
-                      key={l.code}
-                      onPress={() => setPreferredLanguage(l.code)}
-                      style={[styles.langChip, active && styles.langChipActive]}
-                    >
-                      <Text style={[styles.langChipText, active && styles.langChipTextActive]}>
-                        {l.label}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </View>
-
             <View style={styles.row}>
               <View style={{ flex: 1 }}>
                 <Input label="First name" value={firstName} onChangeText={setFirstName} onBlur={() => markBlurred('firstName')} placeholder="First name" autoCapitalize="words" />
@@ -216,12 +186,6 @@ const createStyles = (colors: Colors) => StyleSheet.create({
   sub:           { fontSize: 13, color: colors.bodyGreen, marginTop: 6 },
   fields:        { marginTop: 18, gap: 12 },
   row:           { flexDirection: 'row', gap: 10 },
-  langLabel:     { fontSize: 12, fontWeight: '600', color: colors.bodyGreen, marginBottom: 6 },
-  langRow:       { flexDirection: 'row', gap: 8 },
-  langChip:      { flex: 1, paddingVertical: 10, borderRadius: 12, backgroundColor: colors.lightGray, alignItems: 'center', borderWidth: 1.5, borderColor: colors.stroke },
-  langChipActive:{ backgroundColor: 'rgba(188,233,85,0.18)', borderColor: colors.primary },
-  langChipText:  { fontSize: 13, fontWeight: '600', color: colors.bodyGreen },
-  langChipTextActive: { color: colors.primary },
   errorRow:      { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: -4 },
   errorText:     { fontSize: 12, color: colors.error, fontWeight: '600' },
   agreeRow:      { flexDirection: 'row', gap: 10, marginTop: 4 },
