@@ -8,9 +8,8 @@ import { IconBtn } from '../../components/IconBtn';
 import { AppBar } from '../../components/AppBar';
 import type { Colors } from '../../theme/colors';
 import { useColors, useThemedStyles } from '../../theme/useThemedStyles';
-import { registerStudent } from '../../services/auth';
+import { registerMember } from '../../services/auth';
 import { ApiError } from '../../services/api';
-import { useAppStore } from '../../store/appStore';
 import { toast } from '../../store/uiStore';
 import { DebugPanel } from '../../components/DebugPanel';
 
@@ -28,8 +27,6 @@ type FieldName = 'firstName' | 'lastName' | 'email' | 'password' | 'confirm';
 export function SignUpScreen({ onSubmit, onSwitchToSignIn, onBack }: Props) {
   const colors = useColors();
   const styles = useThemedStyles(createStyles);
-
-  const setRole = useAppStore((s) => s.setRole);
 
   const [firstName, setFirstName] = useState('');
   const [lastName,  setLastName]  = useState('');
@@ -74,15 +71,15 @@ export function SignUpScreen({ onSubmit, onSwitchToSignIn, onBack }: Props) {
     setSubmitting(true);
     setFieldErrors({});
     try {
-      await registerStudent({
+      await registerMember({
         firstName: firstName.trim(),
-        lastName: lastName.trim(),
-        email: email.trim(),
+        lastName:  lastName.trim(),
+        email:     email.trim(),
         password,
       });
-      // V2: register creates an active Member — route straight to Member home
-      setRole('member');
-      onSubmit();
+      // V2: account created as active Member — navigate to sign in
+      toast.success('Account created. Sign in to continue.');
+      onSwitchToSignIn();
     } catch (err) {
       if (err instanceof ApiError) {
         if (err.code === 'VALIDATION_ERROR' && err.details) {
@@ -159,10 +156,10 @@ export function SignUpScreen({ onSubmit, onSwitchToSignIn, onBack }: Props) {
           </View>
 
           <View style={styles.socialRow}>
-            <Pressable style={styles.socialBtn} onPress={() => toast.info('Apple sign-in coming soon.')}>
+            <Pressable style={styles.socialBtn} onPress={() => toast.info('Apple sign-in requires an updated app build.')}>
               <Text style={styles.socialBtnText}>🍎  Apple</Text>
             </Pressable>
-            <Pressable style={styles.socialBtn} onPress={() => toast.info('Google sign-in coming soon.')}>
+            <Pressable style={styles.socialBtn} onPress={() => toast.info('Google sign-in requires an updated app build.')}>
               <Text style={styles.socialBtnText}>G  Google</Text>
             </Pressable>
           </View>

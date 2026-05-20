@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import {
-  Pressable, ScrollView, StyleSheet, Text, View, Alert,
+  ActivityIndicator, Pressable, ScrollView, StyleSheet, Switch, Text, View, Alert,
 } from 'react-native';
 import {
   ArrowLeft, Camera, Trash2, Check, AlertCircle, KeyRound,
@@ -17,7 +17,12 @@ import { useProfileStore, fullName } from '../../store/profileStore';
 import type { ProfileRole } from '../../store/profileStore';
 import { toast } from '../../store/uiStore';
 import { useThemeStore, ThemeMode } from '../../store/themeStore';
-import { updateMyProfile, changePassword as changePasswordApi } from '../../services/profile';
+import {
+  updateMyProfile,
+  changePassword as changePasswordApi,
+  uploadAvatar,
+  updateNotificationPreferences,
+} from '../../services/profile';
 import { ApiError } from '../../services/api';
 import type { Colors } from '../../theme/colors';
 import { useColors, useThemedStyles } from '../../theme/useThemedStyles';
@@ -30,25 +35,39 @@ interface Props {
   onBack: () => void;
 }
 
+type LangCode = 'en' | 'si' | 'ta';
+const LANGUAGES: { code: LangCode; label: string }[] = [
+  { code: 'en', label: 'English' },
+  { code: 'si', label: 'සිංහල'  },
+  { code: 'ta', label: 'தமிழ்'  },
+];
+
 export function EditProfileScreen({ role, onBack }: Props) {
   const colors = useColors();
   const styles = useThemedStyles(createStyles);
-  const mockProfile = useProfileStore((s) => s.profiles[role]);
-  const apiProfile  = useProfileStore((s) => s.apiProfile);
-  const setProfile  = useProfileStore((s) => s.setProfile);
-  const update      = useProfileStore((s) => s.update);
-  const setPhoto    = useProfileStore((s) => s.setPhoto);
+  const mockProfile              = useProfileStore((s) => s.profiles[role]);
+  const apiProfile               = useProfileStore((s) => s.apiProfile);
+  const storePreferredLanguage   = useProfileStore((s) => s.preferredLanguage);
+  const storeNotifPrefs          = useProfileStore((s) => s.notificationPreferences);
+  const setProfile               = useProfileStore((s) => s.setProfile);
+  const update                   = useProfileStore((s) => s.update);
+  const setPhoto                 = useProfileStore((s) => s.setPhoto);
+  const setNotifPrefs            = useProfileStore((s) => s.setNotificationPreferences);
 
   // Seed from real API profile when available; fall back to mock
-  const [firstName, setFirstName] = useState(apiProfile?.firstName ?? mockProfile.firstName);
-  const [lastName,  setLastName]  = useState(apiProfile?.lastName  ?? mockProfile.lastName);
-  const [phone,     setPhone]     = useState(apiProfile?.phone ?? mockProfile.phone ?? '');
+  const [firstName,          setFirstName]          = useState(apiProfile?.firstName ?? mockProfile.firstName);
+  const [lastName,           setLastName]           = useState(apiProfile?.lastName  ?? mockProfile.lastName);
+  const [phone,              setPhone]              = useState(apiProfile?.phone ?? mockProfile.phone ?? '');
+  const [preferredLanguage,  setPreferredLanguage]  = useState<LangCode>((storePreferredLanguage as LangCode) ?? 'en');
+  const [notifEmail,         setNotifEmail]         = useState(storeNotifPrefs.email);
+  const [notifPush,          setNotifPush]          = useState(storeNotifPrefs.push);
+  const [uploadingPhoto,     setUploadingPhoto]     = useState(false);
 
-  const [currentPwd, setCurrentPwd] = useState('');
-  const [newPwd,     setNewPwd]     = useState('');
-  const [confirmPwd, setConfirmPwd] = useState('');
-  const [pwdSection, setPwdSection] = useState(false);
-  const [saving,     setSaving]     = useState(false);
+  const [currentPwd,    setCurrentPwd]    = useState('');
+  const [newPwd,        setNewPwd]        = useState('');
+  const [confirmPwd,    setConfirmPwd]    = useState('');
+  const [pwdSection,    setPwdSection]    = useState(false);
+  const [saving,        setSaving]        = useState(false);
   const [pwdFieldError, setPwdFieldError] = useState<string | null>(null);
 
   // Resolved display values: real API data takes priority over mock.
@@ -76,7 +95,7 @@ export function EditProfileScreen({ role, onBack }: Props) {
       quality: 0.85,
     });
     if (!result.canceled && result.assets[0]) {
-      setPhoto(role, result.assets[0].uri);
+      await handleUploadPhoto(result.assets[0].uri, result.assets[0].mimeType ?? 'image/jpeg');
     }
   };
 
@@ -93,7 +112,35 @@ export function EditProfileScreen({ role, onBack }: Props) {
       quality: 0.85,
     });
     if (!result.canceled && result.assets[0]) {
-      setPhoto(role, result.assets[0].uri);
+      await handleUploadPhoto(result.assets[0].uri, result.assets[0].mimeType ?? 'image/jpeg');
+    }
+  };
+
+  const handleUploadPhoto = async (uri: string, mimeType: string) => {
+    if (!apiProfile) { setPhoto(role, uri); return; }
+    setUploadingPhoto(true);
+    try {
+      const res = await uploadAvatar(uri, mimeType as 'image/jpeg' | 'image/png');
+      setProfile({ ...apiProfile, profilePhotoUrl: res.data.profilePhotoUrl });
+      toast.success('Photo updated.');
+    } catch {
+      toast.error('Photo upload failed. Please try again.');
+    } finally {
+      setUploadingPhoto(false);
+    }
+  };
+
+  const handleNotifToggle = async (key: 'email' | 'push', value: boolean) => {
+    const prev = { email: notifEmail, push: notifPush };
+    const next = { ...prev, [key]: value };
+    if (key === 'email') setNotifEmail(value); else setNotifPush(value);
+    setNotifPrefs(next);
+    try {
+      await updateNotificationPreferences(next);
+    } catch {
+      if (key === 'email') setNotifEmail(prev.email); else setNotifPush(prev.push);
+      setNotifPrefs(prev);
+      toast.error('Could not update notification preferences.');
     }
   };
 
@@ -105,12 +152,18 @@ export function EditProfileScreen({ role, onBack }: Props) {
     try {
       // Step 1: Save name + phone via PATCH /me (when apiProfile exists)
       if (apiProfile) {
+        const phoneValue = phone.trim() || null;
         const result = await updateMyProfile({
-          firstName: firstName.trim() || apiProfile.firstName,
-          lastName:  lastName.trim()  || apiProfile.lastName,
-          phone:     phone.trim() || null,
+          firstName:         firstName.trim() || apiProfile.firstName,
+          lastName:          lastName.trim()  || apiProfile.lastName,
+          phone:             phoneValue,
+          preferredLanguage: preferredLanguage,
         });
-        setProfile(result.data);
+        // Merge: if the backend response omits `phone`, fall back to what we saved
+        setProfile({
+          ...result.data,
+          phone: result.data.phone !== undefined ? result.data.phone : phoneValue,
+        });
       } else {
         // Mock update when real auth not yet wired
         update(role, {
@@ -172,9 +225,15 @@ export function EditProfileScreen({ role, onBack }: Props) {
               variant={role === 'super' ? 'lime' : role === 'admin' ? 'dark' : 'default'}
               photoUri={resolvedPhotoUri}
             />
-            <View style={styles.cameraBadge}>
-              <Camera size={14} color={colors.primary} />
-            </View>
+            {uploadingPhoto ? (
+              <View style={styles.avatarOverlay}>
+                <ActivityIndicator color={colors.white} />
+              </View>
+            ) : (
+              <View style={styles.cameraBadge}>
+                <Camera size={14} color={colors.primary} />
+              </View>
+            )}
           </View>
           <View style={styles.photoActions}>
             <Pressable style={styles.photoBtn} onPress={handlePickPhoto}>
@@ -299,6 +358,56 @@ export function EditProfileScreen({ role, onBack }: Props) {
           ) : null}
         </View>
 
+        {/* Language */}
+        <View style={styles.section}>
+          <Text style={styles.sectionLabel}>Language</Text>
+          <View style={styles.langRow}>
+            {LANGUAGES.map((l) => {
+              const active = preferredLanguage === l.code;
+              return (
+                <Pressable
+                  key={l.code}
+                  onPress={() => setPreferredLanguage(l.code)}
+                  style={[styles.langChip, active && styles.langChipActive]}
+                >
+                  <Text style={[styles.langChipText, active && styles.langChipTextActive]}>
+                    {l.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+
+        {/* Notification preferences */}
+        <View style={styles.section}>
+          <Text style={styles.sectionLabel}>Notifications</Text>
+          <View style={styles.notifRow}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.fieldLabel}>Email notifications</Text>
+              <Text style={styles.pwdHeadSub}>Receive updates via email</Text>
+            </View>
+            <Switch
+              value={notifEmail}
+              onValueChange={(v) => handleNotifToggle('email', v)}
+              trackColor={{ true: colors.accent, false: colors.lightGray }}
+              thumbColor={colors.white}
+            />
+          </View>
+          <View style={[styles.notifRow, { borderTopColor: colors.stroke2, borderTopWidth: 1, paddingTop: 10 }]}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.fieldLabel}>Push notifications</Text>
+              <Text style={styles.pwdHeadSub}>Receive alerts on this device</Text>
+            </View>
+            <Switch
+              value={notifPush}
+              onValueChange={(v) => handleNotifToggle('push', v)}
+              trackColor={{ true: colors.accent, false: colors.lightGray }}
+              thumbColor={colors.white}
+            />
+          </View>
+        </View>
+
         {/* Appearance — Light / Dark / System */}
         <AppearanceSection />
       </ScrollView>
@@ -397,6 +506,11 @@ const createStyles = (colors: Colors) => StyleSheet.create({
     borderColor: colors.stroke, borderWidth: 1, borderRadius: 16,
   },
   avatarWrap: { position: 'relative' },
+  avatarOverlay: {
+    position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
+    borderRadius: 48, backgroundColor: 'rgba(0,0,0,0.45)',
+    alignItems: 'center', justifyContent: 'center',
+  },
   cameraBadge: {
     position: 'absolute', bottom: 0, right: 0,
     width: 30, height: 30, borderRadius: 15,
@@ -479,6 +593,12 @@ const createStyles = (colors: Colors) => StyleSheet.create({
   themeDesc: { fontSize: 10, color: colors.bodyGreen, lineHeight: 13 },
   pwdToggle: { fontSize: 12, fontWeight: '700', color: colors.primary, paddingHorizontal: 4 },
 
+  langRow:          { flexDirection: 'row', gap: 8 },
+  langChip:         { flex: 1, paddingVertical: 10, borderRadius: 12, backgroundColor: colors.lightGray, alignItems: 'center', borderWidth: 1.5, borderColor: colors.stroke },
+  langChipActive:   { backgroundColor: 'rgba(188,233,85,0.18)', borderColor: colors.primary },
+  langChipText:     { fontSize: 13, fontWeight: '600', color: colors.bodyGreen },
+  langChipTextActive:{ color: colors.primary },
+  notifRow:         { flexDirection: 'row', alignItems: 'center', gap: 12 },
   errorRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   errorText: { fontSize: 12, color: colors.error, fontWeight: '600' },
 
