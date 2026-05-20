@@ -6,6 +6,7 @@ import { Button } from '../../components/Button';
 import { Input } from '../../components/Input';
 import { IconBtn } from '../../components/IconBtn';
 import { AppBar } from '../../components/AppBar';
+import { AppleLogo, GoogleLogo } from '../../components/BrandLogos';
 import type { Colors } from '../../theme/colors';
 import { useColors, useThemedStyles } from '../../theme/useThemedStyles';
 import { loginUser, trackLoginFailure } from '../../services/auth';
@@ -155,12 +156,20 @@ export function SignInScreen({ onSubmit, onSwitchToSignUp, onBack, onForgotPassw
             <View style={styles.dividerLine} />
           </View>
 
-          <View style={styles.socialRow}>
-            <Pressable style={styles.socialBtn} onPress={() => toast.info('Apple sign-in requires an updated app build.')}>
-              <Text style={styles.socialBtnText}>🍎  Apple</Text>
+          <View style={styles.socialStack}>
+            <Pressable
+              style={styles.socialBtn}
+              onPress={() => toast.info('Apple sign-in requires an updated app build.')}
+            >
+              <AppleLogo size={18} color={colors.primary} />
+              <Text style={styles.socialBtnText}>Continue with Apple</Text>
             </Pressable>
-            <Pressable style={styles.socialBtn} onPress={() => toast.info('Google sign-in requires an updated app build.')}>
-              <Text style={styles.socialBtnText}>G  Google</Text>
+            <Pressable
+              style={styles.socialBtn}
+              onPress={() => toast.info('Google sign-in requires an updated app build.')}
+            >
+              <GoogleLogo size={18} />
+              <Text style={styles.socialBtnText}>Continue with Google</Text>
             </Pressable>
           </View>
 
@@ -184,18 +193,19 @@ const createStyles = (colors: Colors) => StyleSheet.create({
   h1:           { fontSize: 28, fontWeight: '700', color: colors.primary, marginTop: 32, letterSpacing: -0.6 },
   h1Soft:       { color: colors.bodyGreen, fontWeight: '600' },
   sub:          { fontSize: 14, color: colors.bodyGreen, marginTop: 6 },
-  fields:       { marginTop: 28, gap: 14 },
+  fields:       { marginTop: 60, gap: 14 },
   row:          { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   forgot:       { fontSize: 13, color: colors.primary, fontWeight: '700' },
   errorRow:     { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: -6 },
   errorText:    { flex: 1, fontSize: 12, color: colors.error, fontWeight: '600' },
-  actions:      { gap: 14, paddingTop: 24 },
+  actions:      { gap: 14, paddingTop: 24, marginBottom: 60 },
   dividerRow:   { flexDirection: 'row', alignItems: 'center', gap: 10 },
   dividerLine:  { flex: 1, height: 1, backgroundColor: colors.stroke },
   dividerText:  { fontSize: 11, color: colors.bodyGreen, textTransform: 'uppercase', letterSpacing: 0.6 },
-  socialRow:    { flexDirection: 'row', gap: 10 },
+  socialStack:  { gap: 10 },
   socialBtn: {
-    flex: 1, paddingVertical: 13, borderRadius: 14,
+    flexDirection: 'row', gap: 10,
+    paddingVertical: 13, paddingHorizontal: 16, borderRadius: 14,
     borderColor: colors.stroke, borderWidth: 1,
     backgroundColor: colors.surface,
     alignItems: 'center', justifyContent: 'center',
