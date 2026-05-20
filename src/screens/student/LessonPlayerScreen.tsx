@@ -288,12 +288,18 @@ export function LessonPlayerScreen({ route, onBack, onComplete }: Props) {
             </Text>
             <View style={{ gap: 8 }}>
               {currentLessons.map((lesson, idx) => {
-                const lessonYt = extractYoutubeId(lesson.url);
+                // Spec §9.5: `youtubeVideoId` is canonical; `url` kept as
+                // legacy fallback during the v2 transition.
+                const lessonVideoRef = lesson.youtubeVideoId ?? lesson.url ?? '';
+                const lessonYt = extractYoutubeId(lessonVideoRef);
+                const openUrl = lessonYt
+                  ? `https://www.youtube.com/watch?v=${lessonYt}`
+                  : lessonVideoRef;
                 return (
                   <Pressable
                     key={lesson.id}
                     style={styles.lessonRow}
-                    onPress={() => lesson.url ? Linking.openURL(lesson.url) : null}
+                    onPress={() => openUrl ? Linking.openURL(openUrl) : null}
                   >
                     <View style={styles.lessonNum}>
                       <Text style={styles.lessonNumText}>{idx + 1}</Text>
