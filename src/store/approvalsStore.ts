@@ -1,10 +1,13 @@
 import { create } from 'zustand';
 import {
+  ApiAdminRoleRequest,
+  listRoleRequests,
+  approveRoleRequest,
+  rejectRoleRequest,
+} from '../services/roleRequests';
+import {
   ApiRegistration,
   BulkApproveResult,
-  listRegistrations,
-  approveRegistration as apiApproveReg,
-  rejectRegistration as apiRejectReg,
   bulkApproveRegistrations as apiBulkApprove,
 } from '../services/registrations';
 import {
@@ -51,17 +54,33 @@ export const useApprovalsStore = create<State>((set, get) => ({
   fetchRegistrations: async (status, q) => {
     set({ loadingRegistrations: true });
     try {
-      const result = await listRegistrations({ status, q, limit: 50 });
+      // V2: student role requests live at GET /role-requests (§5.3)
+      const result = await listRoleRequests({ status, search: q, limit: 50 });
+      const raw    = result.data as any;
+      const items: ApiAdminRoleRequest[] = Array.isArray(raw)
+        ? raw
+        : (raw?.items ?? []);
+
+      // Map V2 role request → ApiRegistration shape so the UI renders unchanged
+      const mapped: ApiRegistration[] = items.map((r) => ({
+        id:          r.id,
+        studentUid:  r.requesterUid,
+        firstName:   r.firstName ?? r.requesterName?.split(' ')[0]  ?? '',
+        lastName:    r.lastName  ?? r.requesterName?.split(' ').slice(1).join(' ') ?? '',
+        email:       r.email     ?? r.requesterEmail ?? '',
+        state:       r.status,   // V2 uses 'status'; cast to 'state' for UI compat
+        submittedAt: r.createdAt,
+      }));
+
       set((s) => ({
         registrationsByStatus: {
           ...s.registrationsByStatus,
-          [status]: result.data.items,
+          [status]: mapped,
         },
-        // Keep registrations alias pointing to the currently active status
-        registrations: status === 'pending' ? result.data.items : s.registrations,
+        registrations: status === 'pending' ? mapped : s.registrations,
       }));
     } catch {
-      toast.error('Failed to load registrations. Please try again.');
+      toast.error('Failed to load student requests. Please try again.');
     } finally {
       set({ loadingRegistrations: false });
     }
@@ -69,8 +88,7 @@ export const useApprovalsStore = create<State>((set, get) => ({
 
   approveRegistration: async (id) => {
     try {
-      await apiApproveReg(id);
-      // Remove from pending bucket
+      await approveRoleRequest(id);
       set((s) => ({
         registrationsByStatus: {
           ...s.registrationsByStatus,
@@ -80,7 +98,7 @@ export const useApprovalsStore = create<State>((set, get) => ({
       }));
     } catch (err: any) {
       if (err?.code === 'INVALID_STATE') {
-        toast.error('This registration has already been processed.');
+        toast.error('This request has already been processed.');
         get().fetchRegistrations('pending');
       } else {
         throw err;
@@ -90,7 +108,7 @@ export const useApprovalsStore = create<State>((set, get) => ({
 
   rejectRegistration: async (id, reason) => {
     try {
-      await apiRejectReg(id, reason);
+      await rejectRoleRequest(id, reason);
       set((s) => ({
         registrationsByStatus: {
           ...s.registrationsByStatus,
@@ -100,7 +118,7 @@ export const useApprovalsStore = create<State>((set, get) => ({
       }));
     } catch (err: any) {
       if (err?.code === 'INVALID_STATE') {
-        toast.error('This registration has already been processed.');
+        toast.error('This request has already been processed.');
         get().fetchRegistrations('pending');
       } else {
         throw err;
