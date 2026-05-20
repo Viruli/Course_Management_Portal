@@ -64,6 +64,7 @@ export function LessonPlayerScreen({ route, onBack, onComplete }: Props) {
   const initialSubjectId = route?.params?.subjectId;
   const courseId         = route?.params?.courseId;
   const initialSemId     = route?.params?.semesterId;
+  const batchId          = (route?.params as any)?.batchId as string | undefined;
 
   const [loading,         setLoading]         = useState(true);
   const [courseTitle,     setCourseTitle]      = useState('');
@@ -141,6 +142,7 @@ export function LessonPlayerScreen({ route, onBack, onComplete }: Props) {
     updateLastAccessed(current.subjectId, {
       courseId,
       semesterId: current.semesterId,
+      ...(batchId ? { batchId } : {}),
     }).catch(() => {});
   }, [current?.subjectId, courseId]);
 
@@ -164,6 +166,7 @@ export function LessonPlayerScreen({ route, onBack, onComplete }: Props) {
       await markSubjectComplete(current.subjectId, {
         courseId,
         semesterId: current.semesterId,
+        ...(batchId ? { batchId } : {}),
       });
       setCompleted((prev) => ({ ...prev, [current.subjectId]: true }));
       toast.success('Subject marked complete! ✓');

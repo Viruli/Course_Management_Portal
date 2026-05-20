@@ -26,15 +26,16 @@ import type { Course, BuilderSemester, BuilderLesson } from '../../data/types';
 interface Props {
   courseId?: string;
   course?: Course;
-  batch?: string;        // e.g. "June 2026 Batch" — shown when student is enrolled
+  batch?: string;        // batch name — displayed to user
+  batchId?: string;      // batch ID — threaded into progress API calls
   onBack: () => void;
   onPlay: () => void;
   onEnrol: () => void;
-  onSubject?: (subject: any, semesterTitle: string) => void;
-  isEnrolled?: boolean;  // true = opened from an enrolled/in-progress bucket
+  onSubject?: (subject: any, semesterTitle: string, batchId?: string) => void;
+  isEnrolled?: boolean;
 }
 
-export function CourseDetailScreen({ courseId, course, batch, onBack, onPlay, onEnrol, onSubject, isEnrolled }: Props) {
+export function CourseDetailScreen({ courseId, course, batch, batchId, onBack, onPlay, onEnrol, onSubject, isEnrolled }: Props) {
   const colors = useColors();
   const styles = useThemedStyles(createStyles);
   const [tab,        setTab]        = useState('overview');
@@ -206,7 +207,7 @@ export function CourseDetailScreen({ courseId, course, batch, onBack, onPlay, on
               semesters={curriculum}
               lessonsMap={lessonsMap}
               onPlayActive={onPlay}
-              onSubject={onSubject}
+              onSubject={onSubject ? (sub, semTitle) => onSubject(sub, semTitle, batchId) : undefined}
             />
           )}
 

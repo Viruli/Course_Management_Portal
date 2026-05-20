@@ -20,12 +20,13 @@ import type { Colors } from '../../theme/colors';
 import { useColors, useThemedStyles } from '../../theme/useThemedStyles';
 
 interface Props {
-  onTabChange: (tab: 'home' | 'cells' | 'bible' | 'profile') => void;
-  onBell: () => void;
-  onEditProfile: () => void;
+  onTabChange:    (tab: 'home' | 'cells' | 'bible' | 'profile') => void;
+  onBell:         () => void;
+  onEditProfile:  () => void;
+  onRoleRequest?: () => void;
 }
 
-export function ProfileScreen({ onTabChange, onBell, onEditProfile }: Props) {
+export function ProfileScreen({ onTabChange, onBell, onEditProfile, onRoleRequest }: Props) {
   const colors = useColors();
   const styles = useThemedStyles(createStyles);
   const mockProfile = useProfileStore((s) => s.profiles.student);
@@ -52,7 +53,8 @@ export function ProfileScreen({ onTabChange, onBell, onEditProfile }: Props) {
   }, []);
 
   const items = [
-    { Icon: GraduationCap, label: 'My Learning',        sub: enrolledCount !== null ? `${enrolledCount} course${enrolledCount !== 1 ? 's' : ''}` : 'View your courses', onPress: () => onTabChange('bible') },
+    { Icon: GraduationCap, label: 'My Learning',        sub: enrolledCount !== null ? `${enrolledCount} course${enrolledCount !== 1 ? 's' : ''}` : 'View your courses',          onPress: () => onTabChange('bible') },
+    { Icon: GraduationCap, label: 'Bible School status', sub: 'View your role & enrollment requests',                                                                              onPress: onRoleRequest ?? (() => onTabChange('bible')) },
     { Icon: Award,         label: 'Certificates',       sub: 'View completion certificates',                                                                              onPress: () => toast.info('Certificates coming soon.') },
     { Icon: Bell,          label: 'Notifications',      sub: unread > 0 ? `${unread} unread` : 'You\'re caught up',                                                      onPress: onBell },
     { Icon: Shield,        label: 'Privacy & security', sub: 'Password, sessions, data',                                                                                  onPress: onEditProfile },

@@ -31,13 +31,14 @@ type MineTab = 'progress' | 'enrolled' | 'done';
 
 interface Props {
   onCourse: (c: Course | string) => void;
-  onEnrolledCourse: (c: Course | string, batch?: string) => void;
+  onEnrolledCourse: (c: Course | string, batchId?: string) => void;
   onContinue: () => void;
+  onRoleRequest?: () => void;
 }
 
 
 
-export function StudentBibleScreen({ onCourse, onEnrolledCourse, onContinue }: Props) {
+export function StudentBibleScreen({ onCourse, onEnrolledCourse, onContinue, onRoleRequest }: Props) {
   const colors = useColors();
   const styles = useThemedStyles(createStyles);
 

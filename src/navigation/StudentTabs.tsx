@@ -76,7 +76,7 @@ function StudentMain({ navigation }: any) {
         {tab === 'home' && (
           <StudentHomeScreen
             onContinue={() => navigation.navigate('LessonPlayer')}
-            onCourse={goCourse}
+            onCourse={(courseId) => navigation.navigate('CourseDetail', { courseId })}
             onTabChange={setTab}
             onBell={goBell}
           />
@@ -93,12 +93,13 @@ function StudentMain({ navigation }: any) {
         {tab === 'bible' && (
           <StudentBibleScreen
             onCourse={goCourse}
-            onEnrolledCourse={(c, batch) => {
+            onEnrolledCourse={(c, batchId) => {
               const courseId = typeof c === 'string' ? c : c.id;
               const course   = typeof c === 'object' ? c : undefined;
-              navigation.navigate('CourseDetail', { courseId, course, isEnrolled: true, batch });
+              navigation.navigate('CourseDetail', { courseId, course, isEnrolled: true, batchId });
             }}
             onContinue={() => navigation.navigate('LessonPlayer')}
+            onRoleRequest={() => navigation.navigate('RoleRequest')}
           />
         )}
 
@@ -107,6 +108,7 @@ function StudentMain({ navigation }: any) {
             onTabChange={setTab}
             onBell={goBell}
             onEditProfile={goEditProfile}
+            onRoleRequest={() => navigation.navigate('RoleRequest')}
           />
         )}
       </View>
@@ -129,25 +131,31 @@ export function StudentTabs() {
 
       {/* Course detail */}
       <Stack.Screen name="CourseDetail">
-        {({ navigation, route }) => (
-          <CourseDetailScreen
-            courseId={(route.params as any).courseId}
-            course={(route.params as any).course}
-            isEnrolled={(route.params as any).isEnrolled}
-            batch={(route.params as any).batch}
-            onBack={() => navigation.goBack()}
-            onPlay={() => navigation.navigate('LessonPlayer')}
-            onEnrol={() => {
-              const params = route.params as any;
-              const courseId    = params.courseId ?? '';
-              const courseTitle = params.course?.title ?? params.courseTitle ?? 'Course';
-              navigation.navigate('BatchSelect', { courseId, courseTitle });
-            }}
-            onSubject={(subject, semesterTitle) =>
-              navigation.navigate('SubjectDetail', { subject, semesterTitle })
-            }
-          />
-        )}
+        {({ navigation, route }) => {
+          const params    = route.params as any;
+          const batchId   = params.batchId as string | undefined;
+          return (
+            <CourseDetailScreen
+              courseId={params.courseId}
+              course={params.course}
+              isEnrolled={params.isEnrolled}
+              batch={params.batch}
+              batchId={batchId}
+              onBack={() => navigation.goBack()}
+              onPlay={() => navigation.navigate('LessonPlayer', {
+                courseId: params.courseId,
+                batchId,
+              })}
+              onEnrol={() => {
+                const courseTitle = params.course?.title ?? params.courseTitle ?? 'Course';
+                navigation.navigate('BatchSelect', { courseId: params.courseId ?? '', courseTitle });
+              }}
+              onSubject={(subject, semesterTitle, subBatchId) =>
+                navigation.navigate('SubjectDetail', { subject, semesterTitle, batchId: subBatchId ?? batchId })
+              }
+            />
+          );
+        }}
       </Stack.Screen>
 
       {/* Batch selection before enrolment */}

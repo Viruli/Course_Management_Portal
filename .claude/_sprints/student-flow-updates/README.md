@@ -12,8 +12,8 @@
 
 | # | Sprint | Status | Est. | Actual | Started | Done |
 |---|--------|--------|------|--------|---------|------|
-| 1 | Service Layer | 🟡 Not Started | 3 h | — | — | — |
-| 2 | New Screen — RoleRequestScreen | 🟡 Not Started | 2 h | — | — | — |
+| 1 | Service Layer | 🟢 Complete | 3 h | 1 h | 2026-05-20 | 2026-05-20 |
+| 2 | New Screen — RoleRequestScreen | 🔵 In Progress | 2 h | — | 2026-05-20 | — |
 | 3 | UI Wiring — Student Screens | 🟡 Not Started | 6 h | — | — | — |
 | 4 | Navigation Updates | 🟡 Not Started | 1.5 h | — | — | — |
 | 5 | Edge Cases & Polish | 🟡 Not Started | 2 h | — | — | — |
