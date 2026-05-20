@@ -6,7 +6,7 @@ import {
 import {
   ArrowLeft, ChevronDown, ChevronUp, Plus, Trash2, BookOpen,
   Layers, FilePlus, GraduationCap, Hash, CalendarDays, Pencil,
-  Clock, Package,
+  Clock, Package, Play, Lock, Users as UsersIco,
 } from 'lucide-react-native';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { AppBar } from '../../components/AppBar';
@@ -26,8 +26,9 @@ import {
 } from '../../services/subjects';
 import { listSemesters } from '../../services/semesters';
 import {
-  updateCourse, publishCourse, getCourseById,
+  updateCourse, publishCourse, unpublishCourse, getCourseById,
   listAdminBatches, createAdminBatch, updateAdminBatch, deleteAdminBatch,
+  openBatch, closeBatch,
   ApiAdminBatch,
 } from '../../services/courses';
 import { ApiError } from '../../services/api';
@@ -56,6 +57,9 @@ export function CourseBuilderScreen({ route, navigation }: Props) {
   const [actionId,   setActionId]   = useState<string | null>(null);  // in-flight ID
   const [publishing, setPublishing] = useState(false);
   const [hydrating,  setHydrating]  = useState(false);
+  // True when the course being edited is currently in the 'published' state.
+  // Controls button labels + whether the publish action unpublishes first.
+  const [isPublished, setIsPublished] = useState(false);
 
   // Hydrate from API whenever the screen is opened in edit mode (route params
   // contain courseId). Always re-fetches so the builder shows the latest
@@ -78,6 +82,7 @@ export function CourseBuilderScreen({ route, navigation }: Props) {
         res.data.description ?? '',
         (res.data.coverImageUrl as string) ?? '',
       );
+      setIsPublished(res.data.state === 'published');
 
       // Try to hydrate the semester/subject/lesson tree. Source order:
       //   (a) embedded array in GET /courses/:id (per API spec)
@@ -145,16 +150,17 @@ export function CourseBuilderScreen({ route, navigation }: Props) {
   }, [route?.params?.courseId, courseId, loadExisting, loadFullCourse]);
 
   // ── Batches state ─────────────────────────────────────────────────────────
-  const [batches,      setBatches]      = useState<ApiAdminBatch[]>([]);
-  const [batchModal,   setBatchModal]   = useState<'add' | { batch: ApiAdminBatch } | null>(null);
-  const [batchName,    setBatchName]    = useState('');
-  const [batchIntakeS, setBatchIntakeS] = useState('');
-  const [batchIntakeE, setBatchIntakeE] = useState('');
-  const [batchStartD,  setBatchStartD]  = useState('');
-  const [batchEndD,    setBatchEndD]    = useState('');
-  const [batchState,   setBatchState]   = useState<'draft' | 'open' | 'closed'>('draft');
-  const [batchError,   setBatchError]   = useState('');
-  const [batchSaving,  setBatchSaving]  = useState(false);
+  const [batches,            setBatches]            = useState<ApiAdminBatch[]>([]);
+  const [batchModal,         setBatchModal]         = useState<'add' | { batch: ApiAdminBatch } | null>(null);
+  const [batchName,          setBatchName]          = useState('');
+  const [batchIntakeS,       setBatchIntakeS]       = useState('');
+  const [batchIntakeE,       setBatchIntakeE]       = useState('');
+  const [batchScheduledOpen, setBatchScheduledOpen] = useState('');
+  const [batchCapacity,      setBatchCapacity]      = useState('');
+  const [batchError,         setBatchError]         = useState('');
+  const [batchSaving,        setBatchSaving]        = useState(false);
+  // Per-row in-flight ID for Open/Close (so spinners stay scoped to the row).
+  const [batchActionId,      setBatchActionId]      = useState<string | null>(null);
 
   // ── Add semester modal state ──────────────────────────────────────────────
   const [semModal,    setSemModal]    = useState(false);
@@ -192,21 +198,35 @@ export function CourseBuilderScreen({ route, navigation }: Props) {
   // ── API-backed mutations ──────────────────────────────────────────────────
 
   // ── Batch operations ──────────────────────────────────────────────────────
+  // Refresh the entire list from the server — used after Open/Close so we
+  // never optimistically flip state (per spec: 409 INVALID_STATE is real).
+  const refreshBatches = async () => {
+    if (!courseId) return;
+    try {
+      const r = await listAdminBatches(courseId);
+      setBatches(r.data ?? []);
+    } catch { /* leave the stale list in place on transient error */ }
+  };
+
   const openAddBatch = () => {
     if (!courseId) { toast.error('Save the course first.'); return; }
     setBatchName(''); setBatchIntakeS(''); setBatchIntakeE('');
-    setBatchStartD(''); setBatchEndD(''); setBatchState('draft');
+    setBatchScheduledOpen(''); setBatchCapacity('');
     setBatchError('');
     setBatchModal('add');
   };
 
   const openEditBatch = (batch: ApiAdminBatch) => {
+    // Spec §7.4 + FR-7: editing is only permitted while the batch is in draft.
+    if (batch.state !== 'draft') {
+      toast.info('Only draft batches can be edited.');
+      return;
+    }
     setBatchName(batch.name);
     setBatchIntakeS(batch.intakeStart?.slice(0, 10) ?? '');
     setBatchIntakeE(batch.intakeEnd?.slice(0, 10) ?? '');
-    setBatchStartD(batch.startDate?.slice(0, 10) ?? '');
-    setBatchEndD(batch.endDate?.slice(0, 10) ?? '');
-    setBatchState(batch.state);
+    setBatchScheduledOpen(batch.scheduledOpenAt ?? '');
+    setBatchCapacity(batch.capacity != null ? String(batch.capacity) : '');
     setBatchError('');
     setBatchModal({ batch });
   };
@@ -215,14 +235,18 @@ export function CourseBuilderScreen({ route, navigation }: Props) {
     if (!batchName.trim())    { setBatchError('Batch name is required.'); return; }
     if (!batchIntakeS.trim()) { setBatchError('Enrollment start date is required.'); return; }
     if (!batchIntakeE.trim()) { setBatchError('Enrollment end date is required.'); return; }
+    const capacityNum = batchCapacity.trim() ? Number(batchCapacity.trim()) : null;
+    if (capacityNum != null && (!Number.isFinite(capacityNum) || capacityNum < 0)) {
+      setBatchError('Capacity must be a positive number.');
+      return;
+    }
     setBatchSaving(true); setBatchError('');
     const payload = {
-      name:        batchName.trim(),
-      intakeStart: batchIntakeS.trim(),
-      intakeEnd:   batchIntakeE.trim(),
-      startDate:   batchStartD.trim() || null,
-      endDate:     batchEndD.trim()   || null,
-      state:       batchState,
+      name:            batchName.trim(),
+      intakeStart:     batchIntakeS.trim(),
+      intakeEnd:       batchIntakeE.trim(),
+      scheduledOpenAt: batchScheduledOpen.trim() || null,
+      capacity:        capacityNum,
     };
     try {
       if (batchModal === 'add') {
@@ -230,23 +254,55 @@ export function CourseBuilderScreen({ route, navigation }: Props) {
         setBatches((prev) => [...prev, r.data]);
         toast.success('Batch added.');
       } else if (batchModal && typeof batchModal === 'object') {
-        const r = await updateAdminBatch(courseId!, batchModal.batch.id, payload);
+        const r = await updateAdminBatch(batchModal.batch.id, payload);
         setBatches((prev) => prev.map((b) => b.id === r.data.id ? r.data : b));
         toast.success('Batch updated.');
       }
       setBatchModal(null);
     } catch (err) {
-      if (err instanceof ApiError) setBatchError(`[${err.code}] ${err.message}`);
+      if (err instanceof ApiError) setBatchError(err.message);
       else setBatchError('Failed to save batch. Try again.');
     } finally { setBatchSaving(false); }
   };
 
   const onDeleteBatch = async (batch: ApiAdminBatch) => {
+    if (batch.state !== 'draft') {
+      toast.info('Only draft batches can be removed.');
+      return;
+    }
     try {
       await deleteAdminBatch(courseId!, batch.id);
       setBatches((prev) => prev.filter((b) => b.id !== batch.id));
       toast.success('Batch removed.');
     } catch { toast.error('Failed to delete batch.'); }
+  };
+
+  // Spec §7.5 — manual open (DRAFT → OPEN); pessimistic refresh on success/409.
+  const onOpenBatch = async (batch: ApiAdminBatch) => {
+    setBatchActionId(batch.id);
+    try {
+      await openBatch(batch.id);
+      await refreshBatches();
+      toast.success('Batch opened.');
+    } catch (err) {
+      if (err instanceof ApiError) toast.error(err.message);
+      else toast.error('Failed to open batch.');
+      await refreshBatches();
+    } finally { setBatchActionId(null); }
+  };
+
+  // Spec §7.6 — manual close (OPEN → CLOSED); pessimistic refresh on success/409.
+  const onCloseBatch = async (batch: ApiAdminBatch) => {
+    setBatchActionId(batch.id);
+    try {
+      await closeBatch(batch.id);
+      await refreshBatches();
+      toast.success('Batch closed.');
+    } catch (err) {
+      if (err instanceof ApiError) toast.error(err.message);
+      else toast.error('Failed to close batch.');
+      await refreshBatches();
+    } finally { setBatchActionId(null); }
   };
 
   // ── Semester operations ───────────────────────────────────────────────────
@@ -343,22 +399,58 @@ export function CourseBuilderScreen({ route, navigation }: Props) {
       if (course.coverImageUrl.trim()) patch.coverImageUrl = course.coverImageUrl.trim();
       updateCourse(courseId, patch).catch(() => {});
     }
-    toast.info(course.title.trim() ? `Draft saved: "${course.title}".` : 'Draft saved.');
+    if (isPublished) {
+      toast.info(course.title.trim() ? `Changes saved: "${course.title}".` : 'Changes saved.');
+    } else {
+      toast.info(course.title.trim() ? `Draft saved: "${course.title}".` : 'Draft saved.');
+    }
     navigation.goBack();
   };
 
+  // First push the latest metadata, then publish. For an already-published
+  // course we unpublish first so the publish call doesn't 409 with INVALID_STATE;
+  // edits to semesters/subjects/lessons/batches have already round-tripped via
+  // their own API calls during editing.
   const onPublish = async () => {
     if (!courseId) { toast.error('Course not saved yet.'); return; }
     setPublishing(true);
     try {
+      // Push current metadata in case the user typed something but hasn't tabbed away.
+      if (course.title.trim()) {
+        const patch: Parameters<typeof updateCourse>[1] = {
+          title:       course.title.trim(),
+          description: course.description.trim(),
+        };
+        if (course.coverImageUrl.trim()) patch.coverImageUrl = course.coverImageUrl.trim();
+        await updateCourse(courseId, patch).catch(() => { /* non-fatal */ });
+      }
+
+      if (isPublished) {
+        // Take the course offline first so /publish doesn't reject with INVALID_STATE.
+        // If it's already not-published (raced), proceed to publish anyway.
+        try {
+          await unpublishCourse(courseId);
+        } catch (e) {
+          if (!(e instanceof ApiError && e.code === 'INVALID_STATE')) throw e;
+        }
+      }
+
       await publishCourse(courseId);
-      toast.success(`"${course.title}" published!`);
+      toast.success(isPublished
+        ? `"${course.title}" re-published.`
+        : `"${course.title}" published!`,
+      );
       navigation.goBack();
     } catch (err) {
       if (err instanceof ApiError) {
         if (err.code === 'EMPTY_SEMESTER') toast.error('Every semester needs at least one subject.');
         else if (err.code === 'NO_SEMESTERS') toast.error('Add at least one semester first.');
-        else if (err.code === 'INVALID_STATE') toast.error('This course is already published.');
+        else if (err.code === 'INVALID_STATE' && !isPublished) toast.error('This course is already published.');
+        else if (err.code === 'INVALID_STATE' && isPublished) {
+          // Unpublish succeeded but publish failed — course is now offline.
+          toast.error('Course is now unpublished. Fix the issue and try again.');
+          setIsPublished(false);
+        }
         else toast.error(err.message);
       } else { toast.error('Publish failed. Try again.'); }
     } finally { setPublishing(false); }
@@ -377,6 +469,15 @@ export function CourseBuilderScreen({ route, navigation }: Props) {
       />
 
       <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
+        {isPublished ? (
+          <View style={styles.liveBanner}>
+            <View style={styles.liveDot} />
+            <Text style={styles.liveBannerText}>
+              This course is live. Re-publishing briefly takes it offline.
+            </Text>
+          </View>
+        ) : null}
+
         {/* Course basics */}
         <View style={styles.section}>
           <Text style={styles.sectionLabel}>Course basics</Text>
@@ -433,42 +534,88 @@ export function CourseBuilderScreen({ route, navigation }: Props) {
             </View>
           ) : (
             <View style={{ gap: 10 }}>
-              {batches.map((b) => (
-                <View key={b.id} style={styles.batchCard}>
-                  <View style={styles.batchCardHead}>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.batchName}>{b.name}</Text>
+              {batches.map((b) => {
+                const isDraft   = b.state === 'draft';
+                const isOpen    = b.state === 'open';
+                const acting    = batchActionId === b.id;
+                const mutable   = isDraft;
+                return (
+                  <View key={b.id} style={styles.batchCard}>
+                    <View style={styles.batchCardHead}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.batchName}>{b.name}</Text>
+                      </View>
+                      {isOpen          && <View style={styles.badgeOpen}><Text style={styles.badgeOpenText}>Open</Text></View>}
+                      {b.state === 'closed' && <View style={styles.badgeClosed}><Text style={styles.badgeClosedText}>Closed</Text></View>}
+                      {isDraft         && <View style={styles.badgeDraft}><Text style={styles.badgeDraftText}>Draft</Text></View>}
+                      <Pressable
+                        hitSlop={8}
+                        disabled={!mutable}
+                        onPress={() => openEditBatch(b)}
+                        style={[styles.batchBtn, !mutable && { opacity: 0.35 }]}
+                      >
+                        <Pencil size={13} color={colors.bodyGreen} />
+                      </Pressable>
+                      <Pressable
+                        hitSlop={8}
+                        disabled={!mutable}
+                        onPress={() => onDeleteBatch(b)}
+                        style={[styles.batchBtn, !mutable && { opacity: 0.35 }]}
+                      >
+                        <Trash2 size={13} color={colors.muted} />
+                      </Pressable>
                     </View>
-                    {b.state === 'open'   && <View style={styles.badgeOpen}><Text style={styles.badgeOpenText}>Open</Text></View>}
-                    {b.state === 'closed' && <View style={styles.badgeClosed}><Text style={styles.badgeClosedText}>Closed</Text></View>}
-                    {b.state === 'draft'  && <View style={styles.badgeDraft}><Text style={styles.badgeDraftText}>Draft</Text></View>}
-                    <Pressable hitSlop={8} onPress={() => openEditBatch(b)} style={styles.batchBtn}>
-                      <Pencil size={13} color={colors.bodyGreen} />
-                    </Pressable>
-                    <Pressable hitSlop={8} onPress={() => onDeleteBatch(b)} style={styles.batchBtn}>
-                      <Trash2 size={13} color={colors.muted} />
-                    </Pressable>
-                  </View>
 
-                  <View style={styles.batchDateRow}>
-                    <CalendarDays size={12} color={colors.bodyGreen} />
-                    <Text style={styles.batchDateLabel}>Enrolment</Text>
-                    <Text style={styles.batchDateValue}>
-                      {b.intakeStart?.slice(0,10) ?? '—'} – {b.intakeEnd?.slice(0,10) ?? '—'}
-                    </Text>
-                  </View>
-
-                  {(b.startDate || b.endDate) ? (
                     <View style={styles.batchDateRow}>
-                      <Clock size={12} color={colors.bodyGreen} />
-                      <Text style={styles.batchDateLabel}>Course</Text>
+                      <CalendarDays size={12} color={colors.bodyGreen} />
+                      <Text style={styles.batchDateLabel}>Enrolment</Text>
                       <Text style={styles.batchDateValue}>
-                        {b.startDate?.slice(0,10) ?? '—'} – {b.endDate?.slice(0,10) ?? '—'}
+                        {b.intakeStart?.slice(0,10) ?? '—'} – {b.intakeEnd?.slice(0,10) ?? '—'}
                       </Text>
                     </View>
-                  ) : null}
-                </View>
-              ))}
+
+                    {b.scheduledOpenAt ? (
+                      <View style={styles.batchDateRow}>
+                        <Clock size={12} color={colors.bodyGreen} />
+                        <Text style={styles.batchDateLabel}>Auto-opens</Text>
+                        <Text style={styles.batchDateValue}>{b.scheduledOpenAt.slice(0, 16).replace('T', ' ')}</Text>
+                      </View>
+                    ) : null}
+
+                    <View style={styles.batchDateRow}>
+                      <UsersIco size={12} color={colors.bodyGreen} />
+                      <Text style={styles.batchDateLabel}>Capacity</Text>
+                      <Text style={styles.batchDateValue}>{b.capacity != null ? String(b.capacity) : 'No cap'}</Text>
+                    </View>
+
+                    {/* Open / Close lifecycle actions — spec §7.5 / §7.6 */}
+                    {(isDraft || isOpen) && (
+                      <View style={styles.batchActionRow}>
+                        {isDraft && (
+                          <Pressable
+                            disabled={acting}
+                            onPress={() => onOpenBatch(b)}
+                            style={[styles.batchActionBtn, acting && { opacity: 0.5 }]}
+                          >
+                            <Play size={12} color={colors.primary} />
+                            <Text style={styles.batchActionText}>{acting ? 'Opening…' : 'Open'}</Text>
+                          </Pressable>
+                        )}
+                        {isOpen && (
+                          <Pressable
+                            disabled={acting}
+                            onPress={() => onCloseBatch(b)}
+                            style={[styles.batchActionBtn, acting && { opacity: 0.5 }]}
+                          >
+                            <Lock size={12} color={colors.primary} />
+                            <Text style={styles.batchActionText}>{acting ? 'Closing…' : 'Close'}</Text>
+                          </Pressable>
+                        )}
+                      </View>
+                    )}
+                  </View>
+                );
+              })}
             </View>
           )}
 
@@ -633,7 +780,14 @@ export function CourseBuilderScreen({ route, navigation }: Props) {
           </Pressable>
         </View>
         <DebugPanel
-          tags={['semesters.create', 'semesters.update', 'subjects.create', 'subjects.update', 'lessons.create', 'courses.publish']}
+          tags={[
+            'semesters.create', 'semesters.update',
+            'subjects.create', 'subjects.update',
+            'lessons.create',
+            'courses.publish',
+            'batches.list', 'batches.create', 'batches.update', 'batches.delete',
+            'batches.getById', 'batches.open', 'batches.close',
+          ]}
           title="Builder debug"
         />
       </ScrollView>
@@ -641,7 +795,9 @@ export function CourseBuilderScreen({ route, navigation }: Props) {
       {/* Sticky save bar */}
       <View style={styles.stickyBar}>
         <View style={{ flex: 1 }}>
-          <Button variant="secondary" size="lg" full onPress={onSaveDraft}>Save draft</Button>
+          <Button variant="secondary" size="lg" full onPress={onSaveDraft}>
+            {isPublished ? 'Save changes' : 'Save draft'}
+          </Button>
         </View>
         <View style={{ flex: 1 }}>
           <Button
@@ -649,7 +805,9 @@ export function CourseBuilderScreen({ route, navigation }: Props) {
             disabled={!course.title.trim() || course.semesters.length === 0 || publishing}
             onPress={onPublish}
           >
-            {publishing ? 'Publishing…' : isEditing ? 'Update' : 'Publish'}
+            {publishing
+              ? (isPublished ? 'Re-publishing…' : 'Publishing…')
+              : (isPublished ? 'Re-publish updates' : 'Publish')}
           </Button>
         </View>
       </View>
@@ -688,39 +846,29 @@ export function CourseBuilderScreen({ route, navigation }: Props) {
               />
             </View>
 
-            <Text style={subStyles.groupLabel}>Course duration (optional)</Text>
-            <View style={subStyles.dateRow}>
-              <DatePickerInput
-                style={{ flex: 1 }}
-                value={batchStartD}
-                onChange={(v) => { setBatchStartD(v); setBatchError(''); }}
-                placeholder="Start date"
-              />
-              <Text style={subStyles.dateSep}>–</Text>
-              <DatePickerInput
-                style={{ flex: 1 }}
-                value={batchEndD}
-                onChange={(v) => { setBatchEndD(v); setBatchError(''); }}
-                placeholder="End date"
-              />
-            </View>
+            <Text style={subStyles.groupLabel}>Scheduled auto-open (optional)</Text>
+            <DatePickerInput
+              value={batchScheduledOpen}
+              onChange={(v) => { setBatchScheduledOpen(v); setBatchError(''); }}
+              placeholder="YYYY-MM-DD"
+            />
 
-            <Text style={subStyles.groupLabel}>State</Text>
-            <View style={subStyles.stateRow}>
-              {(['draft', 'open', 'closed'] as const).map((s) => (
-                <Pressable
-                  key={s}
-                  style={[subStyles.stateChip, batchState === s && subStyles.stateChipActive]}
-                  onPress={() => setBatchState(s)}
-                >
-                  <Text style={[subStyles.stateChipText, batchState === s && subStyles.stateChipTextActive]}>
-                    {s.charAt(0).toUpperCase() + s.slice(1)}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
+            <Text style={subStyles.groupLabel}>Capacity (optional)</Text>
+            <TextInput
+              style={subStyles.input}
+              value={batchCapacity}
+              onChangeText={(t) => { setBatchCapacity(t); setBatchError(''); }}
+              placeholder="e.g. 50  (leave blank for no cap)"
+              placeholderTextColor="#999"
+              keyboardType="number-pad"
+            />
+
+            <Text style={subStyles.note}>
+              Batches start in <Text style={{ fontWeight: '700' }}>Draft</Text>. Open and Close them from the row buttons.
+            </Text>
 
             {batchError ? <Text style={subStyles.error}>{batchError}</Text> : null}
+
             <Button full disabled={batchSaving} onPress={onSubmitBatch}>
               {batchSaving ? 'Saving…' : batchModal === 'add' ? 'Add batch' : 'Save changes'}
             </Button>
@@ -825,6 +973,7 @@ const subStyles = StyleSheet.create({
   stateChipActive:    { backgroundColor: '#152A24', borderColor: '#152A24' },
   stateChipText:      { fontSize: 13, fontWeight: '700', color: '#6B7280' },
   stateChipTextActive:{ color: '#BCE955' },
+  note:               { fontSize: 12, color: '#6B7280', lineHeight: 17 },
 });
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
@@ -905,6 +1054,14 @@ const createStyles = (colors: Colors) => StyleSheet.create({
   badgeClosedText:{ fontSize: 10, fontWeight: '700', color: '#EF4444' },
   badgeDraft:    { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 9999, backgroundColor: 'rgba(217,119,6,0.12)' },
   badgeDraftText:{ fontSize: 10, fontWeight: '700', color: '#D97706' },
+  batchActionRow:{ flexDirection: 'row', gap: 8, paddingTop: 4 },
+  batchActionBtn:{
+    flexDirection: 'row', alignItems: 'center', gap: 6,
+    paddingHorizontal: 12, paddingVertical: 6,
+    backgroundColor: colors.surface, borderColor: colors.stroke, borderWidth: 1,
+    borderRadius: 9999,
+  },
+  batchActionText:{ fontSize: 12, fontWeight: '700', color: colors.primary },
   headBtn: {
     width: 28, height: 28, borderRadius: 14,
     alignItems: 'center', justifyContent: 'center',
@@ -971,6 +1128,19 @@ const createStyles = (colors: Colors) => StyleSheet.create({
     backgroundColor: colors.lightGray, borderRadius: 12,
   },
   addSemesterText: { fontSize: 13, fontWeight: '700', color: colors.primary },
+
+  liveBanner: {
+    flexDirection: 'row', alignItems: 'center', gap: 8,
+    paddingHorizontal: 12, paddingVertical: 10,
+    backgroundColor: colors.successBg,
+    borderColor: colors.successDeep, borderWidth: 1,
+    borderRadius: 12,
+  },
+  liveDot: {
+    width: 8, height: 8, borderRadius: 4,
+    backgroundColor: colors.successDeep,
+  },
+  liveBannerText: { flex: 1, fontSize: 12, fontWeight: '600', color: colors.successDeep },
 
   stickyBar: {
     position: 'absolute', left: 0, right: 0, bottom: 0,
