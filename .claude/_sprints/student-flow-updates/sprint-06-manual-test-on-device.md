@@ -7,6 +7,8 @@
 **Estimated:** 2 h · **Actual:** ___
 **Started:** ___ · **Completed:** ___
 
+> ⚠️ Note: `react-native-youtube-iframe` not yet verified in Expo Go SDK 54. Check before testing LessonPlayerScreen.
+
 ---
 
 ## 🎯 Sprint Goal

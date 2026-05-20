@@ -13,7 +13,6 @@ import { Avatar } from '../../components/Avatar';
 import { Tabs } from '../../components/Tabs';
 import { CourseCover } from '../../components/CourseCover';
 import { Button } from '../../components/Button';
-import { LESSON, SAMPLE_BUILDER_COURSE } from '../../data/mock';
 import { toast } from '../../store/uiStore';
 import { getCourseById, ApiCourseDetail } from '../../services/courses';
 import { listLessons, ApiLesson } from '../../services/subjects';
@@ -102,7 +101,7 @@ export function CourseDetailScreen({ courseId, course, batch, batchId, onBack, o
   };
   const handleShare = () => toast.info(`Sharing "${title}"…`);
 
-  const curriculum   = apiCourse?.semesters ?? (SAMPLE_BUILDER_COURSE.semesters as any[]);
+  const curriculum   = (apiCourse?.semesters ?? []) as any[];
   const totalLessons = useMemo(
     () => curriculum.reduce((n: number, sem: any) =>
       n + (sem.subjects ?? []).reduce((m: number, s: any) =>
@@ -164,7 +163,7 @@ export function CourseDetailScreen({ courseId, course, batch, batchId, onBack, o
           {tab === 'overview' && (
             <>
               <Text style={styles.desc}>
-                {apiCourse?.description ?? (course ? `A practical, paced introduction to ${course.tag?.toLowerCase() ?? 'this subject'}. ${LESSON.desc}` : '')}
+                {apiCourse?.description ?? (course ? `A practical, paced introduction to ${course.tag?.toLowerCase() ?? 'this subject'}.` : '')}
               </Text>
               <View style={styles.featureGrid}>
                 {[

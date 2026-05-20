@@ -81,7 +81,6 @@ export function MyLearningScreen({ onCourse }: Props) {
     <ScreenContainer edges={['top']} bg={colors.pageBg}>
       <AppBar
         title="My Learning"
-        trailing={<IconBtn onPress={() => toast.info('Search across your learning coming soon.')}><Search size={18} color={colors.primary} /></IconBtn>}
       />
       <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
         {/* Stats card — static for now until progress API is fully integrated */}
