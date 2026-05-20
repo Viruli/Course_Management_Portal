@@ -61,10 +61,12 @@ export function rejectEnrollment(
   id: string,
   reason?: string,
 ): Promise<ApiResult<{ id: string; courseId: string; state: string; rejectedAt: string; reason?: string }>> {
-  const body = reason && reason.trim() ? { reason: reason.trim() } : {};
+  const trimmed = reason?.trim();
+  // Backend's schema validator rejects an empty `{}` body with VALIDATION_ERROR.
+  // Omit the body when no reason is supplied.
   return apiFetch(`/admin/enrollments/${id}/reject`, {
     method: 'POST',
-    body,
+    body: trimmed ? { reason: trimmed } : undefined,
     tag:    'enrollments.reject',
   });
 }

@@ -1,8 +1,9 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import {
   ActivityIndicator, Modal, Pressable, ScrollView,
   StyleSheet, Text, TextInput, View,
 } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
 import {
   Search, MoreVertical, Plus, Pencil, Upload, Trash2, AlertTriangle,
   BookOpen, Layers, Archive, Eye, EyeOff,
@@ -67,7 +68,11 @@ export function CoursesScreen({ onCourse, onEditCourse, onCourseCreated }: Props
     }
   }, []);
 
-  useEffect(() => { fetchCourses(tab); }, [tab, fetchCourses]);
+  // Refetch on focus AND on tab change. Bottom-tab screens stay mounted, so a
+  // plain useEffect would miss courses created or deleted via the builder.
+  useFocusEffect(
+    useCallback(() => { fetchCourses(tab); }, [tab, fetchCourses]),
+  );
 
   // ── Create course ──────────────────────────────────────────────────────────
   const handleCreate = async () => {

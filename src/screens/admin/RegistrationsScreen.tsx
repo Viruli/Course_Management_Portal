@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
 import { Search, Check, X, Clock, CheckCheck } from 'lucide-react-native';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { AppBar } from '../../components/AppBar';
@@ -37,10 +38,14 @@ export function RegistrationsScreen() {
   const [processingId, setProcessingId] = useState<string | null>(null);
   const [rejectTarget, setRejectTarget] = useState<{ id: string; name: string } | null>(null);
 
-  useEffect(() => {
-    // Fetch current tab's data when tab changes
-    fetchRegistrations(filter, q || undefined);
-  }, [filter]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Refetch the current tab on focus AND on filter change. Bottom-tab screens
+  // stay mounted, so plain useEffect would miss new registrations submitted
+  // after the first load.
+  useFocusEffect(
+    useCallback(() => {
+      fetchRegistrations(filter, q || undefined);
+    }, [filter, fetchRegistrations]), // q deliberately excluded — search is local
+  );
 
   // Pre-load all three tabs on mount so counts are accurate immediately
   useEffect(() => {
