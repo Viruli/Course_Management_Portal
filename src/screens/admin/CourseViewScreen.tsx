@@ -21,7 +21,7 @@ import {
   ApiCourseDetail, ApiSemesterInTree,
 } from '../../services/courses';
 import { listSemesters } from '../../services/semesters';
-import { listSubjects, listLessons, ApiLesson } from '../../services/subjects';
+import { listSubjects, listLessons, youtubeIdFromInput, ApiLesson } from '../../services/subjects';
 import { ApiError } from '../../services/api';
 import { toast } from '../../store/uiStore';
 import { useCourseBuilderStore } from '../../store/courseBuilderStore';
@@ -133,17 +133,20 @@ export function CourseViewScreen({ courseId, navigation, onBack, onEdit }: Props
             youtubeVideoId: (sub as any).youtubeVideoId ?? null,
             attachments:    (sub as any).attachments ?? [],
             lessons:   sub.lessons.map((l, lIdx) => ({
-              id:          l.id,
-              subjectId:   sub.id,
-              courseId:    courseId,
-              semesterId:  sem.id,
-              title:       l.title,
-              description: l.description,
-              url:         l.url,
-              order:       lIdx + 1,
-              deletedAt:   null,
-              createdAt:   '',
-              updatedAt:   '',
+              id:             l.id,
+              subjectId:      sub.id,
+              courseId:       courseId,
+              semesterId:     sem.id,
+              title:          l.title,
+              description:    l.description,
+              // Spec §9.5: the API shape uses `youtubeVideoId` (raw 11-char ID).
+              // The local builder field holds whatever the user typed (URL or
+              // ID); extract the canonical ID before synthesising the API shape.
+              youtubeVideoId: youtubeIdFromInput(l.url) ?? null,
+              order:          lIdx + 1,
+              deletedAt:      null,
+              createdAt:      '',
+              updatedAt:      '',
             } as ApiLesson)),
           })),
         }));

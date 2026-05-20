@@ -48,15 +48,24 @@ export function LessonDetailScreen({ route, navigation }: Props) {
   const styles = useThemedStyles(createStyles);
   const { semesterTitle, subjectTitle, subjectVideoId, lesson } = route.params;
 
+  // Spec §9.5: lesson video lives in `youtubeVideoId` (raw 11-char ID).
+  // Falls back to the deprecated `url` field for any legacy data the backend
+  // hasn't yet migrated. Then falls back to the parent subject's video so the
+  // older builder flow (URL entered at subject level) still renders.
+  const lessonVideoRef = (lesson.youtubeVideoId ?? lesson.url ?? '').trim();
   const ytId = useMemo(
-    () => extractYoutubeId(lesson.url ?? '') ?? extractYoutubeId(subjectVideoId ?? ''),
-    [lesson.url, subjectVideoId],
+    () => extractYoutubeId(lessonVideoRef) ?? extractYoutubeId(subjectVideoId ?? ''),
+    [lessonVideoRef, subjectVideoId],
   );
-  const hasVideo = !!(lesson.url || ytId);
+  const hasVideo = !!(lessonVideoRef || ytId);
 
   const openVideo = () => {
-    if (lesson.url) Linking.openURL(lesson.url);
-    else if (ytId) Linking.openURL(`https://www.youtube.com/watch?v=${ytId}`);
+    if (ytId) {
+      Linking.openURL(`https://www.youtube.com/watch?v=${ytId}`);
+    } else if (lessonVideoRef) {
+      // Non-YouTube URL — open the raw value
+      Linking.openURL(lessonVideoRef);
+    }
   };
 
   return (
@@ -98,7 +107,7 @@ export function LessonDetailScreen({ route, navigation }: Props) {
               // Non-YouTube URL — show as a pressable link
               <Pressable style={styles.linkCard} onPress={openVideo}>
                 <TvMinimalPlay size={20} color={colors.error} />
-                <Text style={styles.linkUrl} numberOfLines={2}>{lesson.url}</Text>
+                <Text style={styles.linkUrl} numberOfLines={2}>{lessonVideoRef}</Text>
               </Pressable>
             )}
           </View>
