@@ -1,9 +1,9 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Search, Check, X, Clock, CheckCheck, GraduationCap, BookOpen, CalendarDays } from 'lucide-react-native';
+import { useFocusEffect } from '@react-navigation/native';
+import { Check, X, Clock, CheckCheck, GraduationCap, BookOpen, CalendarDays } from 'lucide-react-native';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { AppBar } from '../../components/AppBar';
-import { IconBtn } from '../../components/IconBtn';
 import { Tabs } from '../../components/Tabs';
 import { Avatar } from '../../components/Avatar';
 import { Badge } from '../../components/Badge';
@@ -11,27 +11,13 @@ import { Button } from '../../components/Button';
 import { EmptyState } from '../../components/EmptyState';
 import { RejectReasonModal } from '../../components/RejectReasonModal';
 import { useApprovalsStore } from '../../store/approvalsStore';
-import type { ApiAdminEnrollment } from '../../services/enrollments';
 import { toast } from '../../store/uiStore';
 import type { Colors } from '../../theme/colors';
 import { useColors, useThemedStyles } from '../../theme/useThemedStyles';
 
 type QueueTab   = 'student' | 'enrolments';
 type FilterStatus = 'pending' | 'approved' | 'rejected';
-
-// ─── Mock student-role requests (UI-only) ────────────────────────────────────
-const MOCK_STUDENT_REQUESTS = [
-  {
-    id: 'sr1', firstName: 'Maya', lastName: 'Rodrigo',
-    email: 'maya@gmail.com', cell: 'Care · Mt Lavinia',
-    memberSince: 'May 2, 2026', state: 'pending' as const,
-  },
-  {
-    id: 'sr2', firstName: 'Pradeep', lastName: 'De Silva',
-    email: 'pradeep@gmail.com', cell: 'G12 Youth · Dehiwala',
-    memberSince: 'Apr 28, 2026', state: 'pending' as const,
-  },
-];
+type RejectKind   = 'student' | 'enrolment';
 
 export function ApprovalsScreen() {
   const colors = useColors();
@@ -39,6 +25,14 @@ export function ApprovalsScreen() {
 
   // ── Queue tab ──────────────────────────────────────────────────────────────
   const [queueTab, setQueueTab] = useState<QueueTab>('student');
+
+  // ── Student-role registrations ────────────────────────────────────────────
+  const registrationsByStatus      = useApprovalsStore((s) => s.registrationsByStatus);
+  const loadingRegistrations       = useApprovalsStore((s) => s.loadingRegistrations);
+  const fetchRegistrations         = useApprovalsStore((s) => s.fetchRegistrations);
+  const approveRegistration        = useApprovalsStore((s) => s.approveRegistration);
+  const rejectRegistration         = useApprovalsStore((s) => s.rejectRegistration);
+  const bulkApproveAllRegistrations = useApprovalsStore((s) => s.bulkApproveAllRegistrations);
 
   // ── Enrolments (course enrolment requests) ────────────────────────────────
   const enrolments          = useApprovalsStore((s) => s.enrolments);
@@ -50,9 +44,16 @@ export function ApprovalsScreen() {
 
   const [enrFilter,    setEnrFilter]    = useState<FilterStatus>('pending');
   const [processingId, setProcessingId] = useState<string | null>(null);
-  const [rejectTarget, setRejectTarget] = useState<{ id: string; name: string } | null>(null);
+  const [rejectTarget, setRejectTarget] = useState<{ id: string; name: string; kind: RejectKind } | null>(null);
 
-  useEffect(() => { fetchEnrollments(); }, []);
+  // Refetch BOTH queues on every focus — bottom-tab screens stay mounted, so
+  // plain useEffect would miss new requests submitted after the first load.
+  useFocusEffect(
+    useCallback(() => {
+      fetchRegistrations('pending');
+      fetchEnrollments();
+    }, [fetchRegistrations, fetchEnrollments]),
+  );
 
   const enrCounts = useMemo(() => ({
     pending:  enrolments.filter((e) => e.state === 'pending').length,
@@ -65,7 +66,7 @@ export function ApprovalsScreen() {
     [enrolments, enrFilter],
   );
 
-  const handleApprove = async (id: string, name: string, course: string) => {
+  const handleApproveEnrolment = async (id: string, name: string, course: string) => {
     setProcessingId(id);
     try {
       await approveEnrolment(id);
@@ -74,37 +75,51 @@ export function ApprovalsScreen() {
     finally  { setProcessingId(null); }
   };
 
+  const handleApproveStudent = async (id: string, name: string) => {
+    setProcessingId(id);
+    try {
+      await approveRegistration(id);
+      toast.success(`Approved ${name}'s student request.`);
+    } catch { toast.error('Could not approve. Please try again.'); }
+    finally  { setProcessingId(null); }
+  };
+
   const handleRejectConfirm = async (reason?: string) => {
     if (!rejectTarget) return;
-    const { id, name } = rejectTarget;
+    const { id, name, kind } = rejectTarget;
     setRejectTarget(null);
     setProcessingId(id);
     try {
-      await rejectEnrolment(id, reason);
-      toast.success(`Rejected ${name}'s enrolment.`);
+      if (kind === 'student') {
+        await rejectRegistration(id, reason);
+        toast.success(`Rejected ${name}'s student request.`);
+      } else {
+        await rejectEnrolment(id, reason);
+        toast.success(`Rejected ${name}'s enrolment.`);
+      }
     } catch { toast.error('Could not reject. Please try again.'); }
     finally  { setProcessingId(null); }
   };
 
-  const handleBulkApprove = async () => {
+  const handleBulkApproveEnrolments = async () => {
     if (enrCounts.pending === 0) { toast.info('No pending enrolments to approve.'); return; }
     const { approved, failed } = await approveAllEnrolments();
     if (failed === 0) toast.success(`${approved} enrolment${approved === 1 ? '' : 's'} approved.`);
     else toast.info(`${approved} approved. ${failed} failed.`);
   };
 
-  // ── Student requests (UI-only mock) ───────────────────────────────────────
-  const [studentReqs, setStudentReqs] = useState(MOCK_STUDENT_REQUESTS);
-
-  const handleApproveStudent = (id: string, name: string) => {
-    setStudentReqs((prev) => prev.filter((r) => r.id !== id));
-    toast.success(`Approved ${name}'s student request.`);
+  const handleBulkApproveStudents = async () => {
+    const { approved, failed } = await bulkApproveAllRegistrations();
+    if (approved === 0 && failed === 0) {
+      toast.info('No pending student requests to approve.');
+    } else if (failed === 0) {
+      toast.success(`${approved} request${approved === 1 ? '' : 's'} approved.`);
+    } else {
+      toast.info(`${approved} approved. ${failed} failed — they may have already been processed.`);
+    }
   };
-  const handleRejectStudent = (id: string, name: string) => {
-    setStudentReqs((prev) => prev.filter((r) => r.id !== id));
-    toast.info(`Rejected ${name}'s student request.`);
-  };
 
+  const studentReqs = registrationsByStatus.pending;
   const totalPending = studentReqs.length + enrCounts.pending;
 
   return (
@@ -139,21 +154,22 @@ export function ApprovalsScreen() {
             <Button
               variant="secondary" size="sm"
               leftIcon={<CheckCheck size={14} color={colors.primary} />}
-              onPress={() => {
-                setStudentReqs([]);
-                toast.success('All student requests approved.');
-              }}
+              onPress={handleBulkApproveStudents}
             >
               Approve all
             </Button>
           )}
 
-          {studentReqs.length === 0 ? (
+          {loadingRegistrations ? (
+            <ActivityIndicator color={colors.primary} style={{ marginTop: 32 }} />
+          ) : studentReqs.length === 0 ? (
             <EmptyState icon="CheckCheck" title="All caught up!" body="No pending student requests right now." />
           ) : (
             <View style={{ gap: 10 }}>
               {studentReqs.map((r) => {
-                const name = `${r.firstName} ${r.lastName}`;
+                const name = `${r.firstName} ${r.lastName}`.trim() || r.email;
+                const isProcessing = processingId === r.id;
+                const submitted = new Date(r.submittedAt).toLocaleDateString();
                 return (
                   <View key={r.id} style={styles.card}>
                     <View style={styles.cardHead}>
@@ -162,8 +178,7 @@ export function ApprovalsScreen() {
                         <Text style={styles.name}>{name}</Text>
                         <Text style={styles.email}>{r.email}</Text>
                         <View style={styles.pillRow}>
-                          <View style={styles.pill}><Text style={styles.pillText}>Member since {r.memberSince}</Text></View>
-                          <View style={styles.pill}><Text style={styles.pillText}>{r.cell}</Text></View>
+                          <View style={styles.pill}><Text style={styles.pillText}>Submitted {submitted}</Text></View>
                         </View>
                       </View>
                       <Badge tone="warning" icon={<Clock size={11} color={colors.warning} />}>Pending</Badge>
@@ -174,10 +189,22 @@ export function ApprovalsScreen() {
                     </View>
                     <View style={styles.actions}>
                       <View style={{ flex: 1 }}>
-                        <Button variant="secondary" size="sm" full leftIcon={<X size={14} color={colors.primary} />} onPress={() => handleRejectStudent(r.id, name)}>Reject</Button>
+                        <Button
+                          variant="secondary" size="sm" full
+                          leftIcon={<X size={14} color={colors.primary} />}
+                          disabled={isProcessing}
+                          onPress={() => setRejectTarget({ id: r.id, name, kind: 'student' })}
+                        >Reject</Button>
                       </View>
                       <View style={{ flex: 1 }}>
-                        <Button size="sm" full leftIcon={<Check size={14} color={colors.white} />} onPress={() => handleApproveStudent(r.id, name)}>Approve</Button>
+                        <Button
+                          size="sm" full
+                          leftIcon={<Check size={14} color={colors.white} />}
+                          disabled={isProcessing}
+                          onPress={() => handleApproveStudent(r.id, name)}
+                        >
+                          {isProcessing ? 'Approving…' : 'Approve'}
+                        </Button>
                       </View>
                     </View>
                   </View>
@@ -205,7 +232,7 @@ export function ApprovalsScreen() {
             <Button
               variant="secondary" size="sm"
               leftIcon={<CheckCheck size={14} color={colors.primary} />}
-              onPress={handleBulkApprove}
+              onPress={handleBulkApproveEnrolments}
             >
               Approve all pending
             </Button>
@@ -289,7 +316,7 @@ export function ApprovalsScreen() {
                             variant="secondary" size="sm" full
                             leftIcon={<X size={14} color={colors.primary} />}
                             disabled={isProcessing}
-                            onPress={() => setRejectTarget({ id: e.id, name: displayName })}
+                            onPress={() => setRejectTarget({ id: e.id, name: displayName, kind: 'enrolment' })}
                           >Reject</Button>
                         </View>
                         <View style={{ flex: 1 }}>
@@ -297,7 +324,7 @@ export function ApprovalsScreen() {
                             size="sm" full
                             leftIcon={<Check size={14} color={colors.white} />}
                             disabled={isProcessing}
-                            onPress={() => handleApprove(e.id, displayName, displayCourse)}
+                            onPress={() => handleApproveEnrolment(e.id, displayName, displayCourse)}
                           >
                             {isProcessing ? 'Approving…' : 'Approve'}
                           </Button>
@@ -314,7 +341,7 @@ export function ApprovalsScreen() {
 
       <RejectReasonModal
         visible={rejectTarget !== null}
-        title="Reject enrolment"
+        title={rejectTarget?.kind === 'student' ? 'Reject student request' : 'Reject enrolment'}
         onConfirm={handleRejectConfirm}
         onCancel={() => setRejectTarget(null)}
       />

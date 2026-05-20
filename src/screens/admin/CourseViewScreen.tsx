@@ -86,11 +86,14 @@ export function CourseViewScreen({ courseId, navigation, onBack, onEdit }: Props
         createdAt:    s.createdAt ?? '',
         updatedAt:    s.updatedAt ?? '',
         subjects: (Array.isArray(s.subjects) ? s.subjects : []).map((sub: any) => ({
-          id:        sub.id,
-          title:     sub.title ?? sub.name ?? '',
-          order:     sub.order ?? sub.sortOrder ?? 0,
-          createdAt: sub.createdAt ?? '',
-          updatedAt: sub.updatedAt ?? '',
+          id:             sub.id,
+          title:          sub.title ?? sub.name ?? '',
+          order:          sub.order ?? sub.sortOrder ?? 0,
+          createdAt:      sub.createdAt ?? '',
+          updatedAt:      sub.updatedAt ?? '',
+          description:    sub.description ?? '',
+          youtubeVideoId: sub.youtubeVideoId ?? null,
+          attachments:    sub.attachments ?? [],
         })),
       });
 
@@ -121,11 +124,14 @@ export function CourseViewScreen({ courseId, navigation, onBack, onEdit }: Props
           createdAt:    '',
           updatedAt:    '',
           subjects: sem.subjects.map((sub, subIdx) => ({
-            id:        sub.id,
-            title:     sub.title,
-            order:     subIdx + 1,
-            createdAt: '',
-            updatedAt: '',
+            id:             sub.id,
+            title:          sub.title,
+            order:          subIdx + 1,
+            createdAt:      '',
+            updatedAt:      '',
+            description:    (sub as any).description ?? '',
+            youtubeVideoId: (sub as any).youtubeVideoId ?? null,
+            attachments:    (sub as any).attachments ?? [],
             lessons:   sub.lessons.map((l, lIdx) => ({
               id:          l.id,
               subjectId:   sub.id,
@@ -159,11 +165,14 @@ export function CourseViewScreen({ courseId, navigation, onBack, onEdit }: Props
             try {
               const subRes = await listSubjects(sem.id);
               subjects = (subRes.data ?? []).map((s: any) => ({
-                id:        s.id,
-                title:     s.title ?? s.name ?? '',
-                order:     s.order ?? s.sortOrder ?? 0,
-                createdAt: s.createdAt ?? '',
-                updatedAt: s.updatedAt ?? '',
+                id:             s.id,
+                title:          s.title ?? s.name ?? '',
+                order:          s.order ?? s.sortOrder ?? 0,
+                createdAt:      s.createdAt ?? '',
+                updatedAt:      s.updatedAt ?? '',
+                description:    s.description ?? '',
+                youtubeVideoId: s.youtubeVideoId ?? null,
+                attachments:    s.attachments ?? [],
               }));
             } catch { /* subjects stays empty */ }
           }

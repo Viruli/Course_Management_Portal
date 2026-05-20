@@ -15,9 +15,13 @@ import type { ApiLesson } from '../../services/subjects';
 interface Props {
   route: {
     params: {
-      semesterTitle: string;
-      subjectTitle:  string;
-      lesson:        ApiLesson;
+      semesterTitle:   string;
+      subjectTitle:    string;
+      // Falls back here when the lesson has no `url` of its own — keeps the
+      // legacy course-builder flow working where the video was attached at
+      // the Subject level instead of the Lesson level.
+      subjectVideoId?: string | null;
+      lesson:          ApiLesson;
     };
   };
   navigation: any;
@@ -42,12 +46,17 @@ function extractYoutubeId(url: string): string | null {
 export function LessonDetailScreen({ route, navigation }: Props) {
   const colors = useColors();
   const styles = useThemedStyles(createStyles);
-  const { semesterTitle, subjectTitle, lesson } = route.params;
+  const { semesterTitle, subjectTitle, subjectVideoId, lesson } = route.params;
 
-  const ytId = useMemo(() => extractYoutubeId(lesson.url ?? ''), [lesson.url]);
+  const ytId = useMemo(
+    () => extractYoutubeId(lesson.url ?? '') ?? extractYoutubeId(subjectVideoId ?? ''),
+    [lesson.url, subjectVideoId],
+  );
+  const hasVideo = !!(lesson.url || ytId);
 
   const openVideo = () => {
     if (lesson.url) Linking.openURL(lesson.url);
+    else if (ytId) Linking.openURL(`https://www.youtube.com/watch?v=${ytId}`);
   };
 
   return (
@@ -67,7 +76,7 @@ export function LessonDetailScreen({ route, navigation }: Props) {
         </View>
 
         {/* Video */}
-        {lesson.url ? (
+        {hasVideo ? (
           <View style={styles.section}>
             <Text style={styles.sectionLabel}>Video</Text>
             {ytId ? (

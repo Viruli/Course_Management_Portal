@@ -33,10 +33,13 @@ export function suspendAdmin(
   uid: string,
   reason?: string,
 ): Promise<ApiResult<ApiUser>> {
-  const body = reason?.trim() ? { reason: reason.trim() } : {};
+  const trimmed = reason?.trim();
+  // Backend's schema validator rejects an empty `{}` body with VALIDATION_ERROR.
+  // When no reason is supplied, omit the body entirely (same pattern as
+  // `reactivateAdmin` below and `suspendUser` in `userManagement.ts`).
   return apiFetch<ApiUser>(`/super-admin/admins/${uid}/suspend`, {
     method: 'POST',
-    body,
+    body: trimmed ? { reason: trimmed } : undefined,
     tag:    'admins.suspend',
   });
 }

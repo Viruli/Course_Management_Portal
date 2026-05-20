@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator, Pressable, ScrollView,
   StyleSheet, Text, TextInput, View,
@@ -15,6 +15,8 @@ import { SectionHeader } from '../../components/SectionHeader';
 import { toast } from '../../store/uiStore';
 import type { Colors } from '../../theme/colors';
 import { useColors, useThemedStyles } from '../../theme/useThemedStyles';
+import { ApiError } from '../../services/api';
+import { listUsers, patchUserRoles, type ApiUser } from '../../services/userManagement';
 
 interface Props {
   onBack: () => void;
@@ -27,17 +29,6 @@ const ROLE_OPTIONS: { id: TargetRole; title: string; sub: string; Icon: any }[] 
   { id: 'leader', title: 'Leader',     sub: 'Can run one cell and file its reports.',      Icon: Flag        },
 ];
 
-// Mock member directory — replace with listUsers API call when endpoint is ready
-const MOCK_MEMBERS = [
-  { id: 'as', name: 'Anjali Silva',    email: 'anjali@gmail.com',    cell: 'Care · Mt Lavinia'       },
-  { id: 'ab', name: 'Anjali B.',       email: 'anjali.b@gmail.com',  cell: 'Outreach · Ratmalana'    },
-  { id: 'mr', name: 'Maya Rodrigo',    email: 'maya@gmail.com',      cell: 'Care · Mt Lavinia'       },
-  { id: 'pd', name: 'Pradeep De Silva',email: 'pradeep@gmail.com',   cell: 'G12 Youth · Dehiwala'    },
-  { id: 'kb', name: 'Kavindi B.',      email: 'kavindi@gmail.com',   cell: '—'                       },
-  { id: 'rp', name: 'Ruwan Perera',    email: 'ruwan@gmail.com',     cell: 'Care · Mt Lavinia'       },
-  { id: 'an', name: 'Anjali Nimal',    email: 'a.nimal@gmail.com',   cell: '—'                       },
-];
-
 export function AdminAddLeaderScreen({ onBack }: Props) {
   const colors = useColors();
   const styles = useThemedStyles(createStyles);
@@ -46,6 +37,10 @@ export function AdminAddLeaderScreen({ onBack }: Props) {
   const [q,          setQ]          = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [role,       setRole]       = useState<TargetRole>('leader');
+
+  // Live member directory — fetched on debounced search.
+  const [users,        setUsers]        = useState<ApiUser[]>([]);
+  const [loadingUsers, setLoadingUsers] = useState(false);
 
   // Create-mode form state
   const [firstName, setFirstName] = useState('');
@@ -57,17 +52,36 @@ export function AdminAddLeaderScreen({ onBack }: Props) {
   const [saving,  setSaving]  = useState(false);
   const [error,   setError]   = useState('');
 
-  const filtered = useMemo(() =>
-    q.trim()
-      ? MOCK_MEMBERS.filter((m) =>
-          m.name.toLowerCase().includes(q.toLowerCase()) ||
-          m.email.toLowerCase().includes(q.toLowerCase()),
-        )
-      : MOCK_MEMBERS,
-    [q],
-  );
+  // Debounced search: kick off `listUsers` 250 ms after the user stops typing.
+  // Min 2 chars to avoid hammering the API; clears results when input is short.
+  useEffect(() => {
+    if (mode !== 'promote') return;
+    const term = q.trim();
+    if (term.length < 2) {
+      setUsers([]);
+      setLoadingUsers(false);
+      return;
+    }
+    const handle = setTimeout(() => {
+      let cancelled = false;
+      setLoadingUsers(true);
+      listUsers({ q: term })
+        .then((r) => { if (!cancelled) setUsers(r.data.items ?? []); })
+        .catch((err) => {
+          if (cancelled) return;
+          if (err instanceof ApiError && err.code === 'NETWORK_ERROR') {
+            toast.error("You're offline. Try again when connected.");
+          }
+          setUsers([]);
+        })
+        .finally(() => { if (!cancelled) setLoadingUsers(false); });
+      return () => { cancelled = true; };
+    }, 250);
+    return () => clearTimeout(handle);
+  }, [q, mode]);
 
-  const selected = MOCK_MEMBERS.find((m) => m.id === selectedId);
+  const selected = users.find((u) => u.uid === selectedId);
+  const selectedName = selected ? `${selected.firstName} ${selected.lastName}`.trim() : '';
   const roleLabel = role === 'g12' ? 'G12 Leader' : 'Leader';
 
   const handleModeChange = (m: 'promote' | 'create') => {
@@ -95,16 +109,39 @@ export function AdminAddLeaderScreen({ onBack }: Props) {
 
     setSaving(true);
     setError('');
-    // TODO: wire to promote-to-leader / create-leader API when endpoint is available
-    await new Promise((r) => setTimeout(r, 700));
-    setSaving(false);
 
     if (mode === 'promote') {
-      toast.success(`${selected!.name} promoted to ${roleLabel}.`);
+      // Real wire: PATCH /users/:uid/roles — API Reference v2.3.0 §4.3
+      try {
+        await patchUserRoles(selected!.uid, { add: [role] });
+        toast.success(`${selectedName} promoted to ${roleLabel}.`);
+        onBack();
+      } catch (e) {
+        if (e instanceof ApiError) {
+          if (e.code === 'FORBIDDEN') {
+            setError('Not allowed to assign that role.');
+          } else if (e.code === 'USER_NOT_FOUND') {
+            toast.error('User not found.');
+            onBack();
+            return;
+          } else if (e.code === 'NETWORK_ERROR') {
+            setError("You're offline. Try again when connected.");
+          } else {
+            setError(e.message);
+          }
+        } else {
+          setError('Failed to promote member. Try again.');
+        }
+      } finally {
+        setSaving(false);
+      }
     } else {
-      toast.success(`Invite sent to ${email.trim()} as ${roleLabel}.`);
+      // "Invite a new member" is out of scope for this spec — placeholder retained.
+      await new Promise((r) => setTimeout(r, 400));
+      setSaving(false);
+      toast.info('Inviting members is coming soon.');
+      onBack();
     }
-    onBack();
   };
 
   return (
@@ -168,32 +205,45 @@ export function AdminAddLeaderScreen({ onBack }: Props) {
             </View>
 
             <Text style={styles.eyebrow}>
-              {filtered.length} {q.trim() ? 'result' : 'member'}{filtered.length !== 1 ? 's' : ''}
+              {q.trim().length < 2
+                ? 'Type at least 2 characters to search'
+                : `${users.length} result${users.length !== 1 ? 's' : ''}`}
             </Text>
 
             <View style={styles.listCard}>
-              {filtered.length === 0 ? (
+              {loadingUsers ? (
+                <View style={styles.emptyRow}>
+                  <ActivityIndicator size="small" color={colors.bodyGreen} />
+                  <Text style={styles.muted}>Searching members…</Text>
+                </View>
+              ) : q.trim().length < 2 ? (
+                <View style={styles.emptyRow}>
+                  <Search size={14} color={colors.bodyGreen} />
+                  <Text style={styles.muted}>Start typing a name or email</Text>
+                </View>
+              ) : users.length === 0 ? (
                 <View style={styles.emptyRow}>
                   <Search size={14} color={colors.bodyGreen} />
                   <Text style={styles.muted}>No members match "{q.trim()}"</Text>
                 </View>
               ) : (
-                filtered.map((m, i) => {
-                  const isSelected = selectedId === m.id;
+                users.map((u, i) => {
+                  const isSelected = selectedId === u.uid;
+                  const fullName = `${u.firstName} ${u.lastName}`.trim() || u.email;
                   return (
                     <Pressable
-                      key={m.id}
-                      onPress={() => { setSelectedId(isSelected ? null : m.id); setError(''); }}
+                      key={u.uid}
+                      onPress={() => { setSelectedId(isSelected ? null : u.uid); setError(''); }}
                       style={[
                         styles.listRow,
-                        i < filtered.length - 1 && styles.listRowBorder,
+                        i < users.length - 1 && styles.listRowBorder,
                         isSelected && styles.listRowActive,
                       ]}
                     >
-                      <Avatar size={36} name={m.name} />
+                      <Avatar size={36} name={fullName} />
                       <View style={styles.grow}>
-                        <Text style={styles.rowTitle}>{m.name}</Text>
-                        <Text style={styles.muted}>{m.email} · {m.cell}</Text>
+                        <Text style={styles.rowTitle}>{fullName}</Text>
+                        <Text style={styles.muted}>{u.email} · {u.role}</Text>
                       </View>
                       {isSelected
                         ? <View style={styles.tick}><Check size={12} color={colors.accent} strokeWidth={3} /></View>

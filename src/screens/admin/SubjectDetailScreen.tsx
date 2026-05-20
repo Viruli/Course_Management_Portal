@@ -62,6 +62,7 @@ export function SubjectDetailScreen({ route, navigation }: Props) {
     navigation.navigate('LessonDetail', {
       semesterTitle,
       subjectTitle: subject.title,
+      subjectVideoId: subject.youtubeVideoId ?? null,
       lesson,
     });
   };
