@@ -12,6 +12,7 @@ import { Button } from '../../components/Button';
 import { EmptyState } from '../../components/EmptyState';
 import { SearchField } from '../../components/SearchField';
 import { RejectReasonModal } from '../../components/RejectReasonModal';
+import { DebugPanel } from '../../components/DebugPanel';
 import { useApprovalsStore } from '../../store/approvalsStore';
 import { toast } from '../../store/uiStore';
 import type { Colors } from '../../theme/colors';
@@ -203,6 +204,8 @@ export function RegistrationsScreen() {
           </View>
         )}
       </ScrollView>
+
+      <DebugPanel tags={['roleRequests.list', 'roleRequests.approve', 'roleRequests.reject']} title="Student requests debug" />
 
       <RejectReasonModal
         visible={rejectTarget !== null}

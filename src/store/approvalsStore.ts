@@ -61,16 +61,27 @@ export const useApprovalsStore = create<State>((set, get) => ({
         ? raw
         : (raw?.items ?? []);
 
-      // Map V2 role request → ApiRegistration shape so the UI renders unchanged
-      const mapped: ApiRegistration[] = items.map((r) => ({
-        id:          r.id,
-        studentUid:  r.requesterUid,
-        firstName:   r.firstName ?? r.requesterName?.split(' ')[0]  ?? '',
-        lastName:    r.lastName  ?? r.requesterName?.split(' ').slice(1).join(' ') ?? '',
-        email:       r.email     ?? r.requesterEmail ?? '',
-        state:       r.status,   // V2 uses 'status'; cast to 'state' for UI compat
-        submittedAt: r.createdAt,
-      }));
+      // Map V2 role request → ApiRegistration shape so the UI renders unchanged.
+      // Backend embeds requester details — field names vary; cover all patterns.
+      const mapped: ApiRegistration[] = items.map((r) => {
+        const raw     = r as any;
+        // Nested object variants: { user: {...} } or { requester: {...} }
+        const nested  = raw.user ?? raw.requester ?? raw.member ?? {};
+        // Flat name variants
+        const fullName   = raw.requesterName  ?? raw.userName ?? nested.name  ?? '';
+        const firstName  = raw.firstName  ?? nested.firstName  ?? nested.first_name  ?? fullName.split(' ')[0]  ?? '';
+        const lastName   = raw.lastName   ?? nested.lastName   ?? nested.last_name   ?? fullName.split(' ').slice(1).join(' ') ?? '';
+        const email      = raw.email      ?? nested.email      ?? raw.requesterEmail ?? raw.userEmail ?? '';
+        return {
+          id:          r.id,
+          studentUid:  r.requesterUid,
+          firstName,
+          lastName,
+          email,
+          state:       r.status,   // V2 'status' → V1 'state' for UI compat
+          submittedAt: r.createdAt,
+        };
+      });
 
       set((s) => ({
         registrationsByStatus: {
