@@ -14,6 +14,7 @@ import { BatchSelectScreen } from '../screens/student/BatchSelectScreen';
 import { LessonPlayerScreen } from '../screens/student/LessonPlayerScreen';
 import { NotificationsScreen } from '../screens/student/NotificationsScreen';
 import { EditProfileScreen } from '../screens/shared/EditProfileScreen';
+import { RoleRequestScreen } from '../screens/student/RoleRequestScreen';
 import { useNotificationsStore } from '../store/notificationsStore';
 import type { Colors } from '../theme/colors';
 import { useColors, useThemedStyles } from '../theme/useThemedStyles';
@@ -173,6 +174,15 @@ export function StudentTabs() {
       <Stack.Screen name="EditProfile">
         {({ navigation }) => (
           <EditProfileScreen role="student" onBack={() => navigation.goBack()} />
+        )}
+      </Stack.Screen>
+
+      <Stack.Screen name="RoleRequest">
+        {({ navigation }) => (
+          <RoleRequestScreen
+            onBack={() => navigation.goBack()}
+            onApproved={() => navigation.goBack()}
+          />
         )}
       </Stack.Screen>
     </Stack.Navigator>

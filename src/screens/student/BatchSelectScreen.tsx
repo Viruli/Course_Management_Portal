@@ -11,7 +11,7 @@ import { IconBtn } from '../../components/IconBtn';
 import { Button } from '../../components/Button';
 import { Badge } from '../../components/Badge';
 import {
-  listCourseBatches, enrollInCourse, ApiCourseBatch,
+  listOpenBatches, enrollInCourse, ApiCourseBatch,
 } from '../../services/studentEnrollments';
 import { ApiError } from '../../services/api';
 import { toast } from '../../store/uiStore';
@@ -28,27 +28,6 @@ interface Props {
   navigation: any;
 }
 
-// Mock batches covering all three states so every case can be tested.
-const MOCK_BATCHES: ApiCourseBatch[] = [
-  {
-    id: 'b1', courseId: '', name: 'March 2026 Batch',
-    intakeStart: '2026-03-01', intakeEnd: '2026-04-30',
-    startDate: '2026-03-05', endDate: '2026-08-27',
-    state: 'closed', createdAt: '', updatedAt: '',
-  },
-  {
-    id: 'b2', courseId: '', name: 'June 2026 Batch',
-    intakeStart: '2026-05-01', intakeEnd: '2026-06-15',
-    startDate: '2026-06-04', endDate: '2026-11-30',
-    state: 'open', createdAt: '', updatedAt: '',
-  },
-  {
-    id: 'b3', courseId: '', name: 'July 2026 Batch',
-    intakeStart: '2026-07-01', intakeEnd: '2026-07-31',
-    startDate: '2026-07-07', endDate: '2026-12-31',
-    state: 'open', createdAt: '', updatedAt: '',
-  },
-];
 
 function fmtDate(iso: string): string {
   if (!iso) return '—';
@@ -84,12 +63,14 @@ export function BatchSelectScreen({ route, navigation }: Props) {
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
-    listCourseBatches(courseId)
-      .then((r) => { if (!cancelled) setBatches(r.data); })
-      .catch(() => {
-        // API unavailable — fall back to mock data
-        if (!cancelled) setBatches(MOCK_BATCHES.map((b) => ({ ...b, courseId })));
+    listOpenBatches(courseId)
+      .then((r) => {
+        if (!cancelled) {
+          const raw = r.data as any;
+          setBatches(Array.isArray(raw) ? raw : (raw?.items ?? []));
+        }
       })
+      .catch(() => { if (!cancelled) setBatches([]); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, [courseId]);
