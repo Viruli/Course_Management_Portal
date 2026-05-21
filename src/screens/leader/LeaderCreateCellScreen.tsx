@@ -4,12 +4,11 @@ import {
   StyleSheet, Text, TextInput, View,
 } from 'react-native';
 import DateTimePicker, { DateTimePickerEvent } from '@react-native-community/datetimepicker';
-import { ArrowLeft, Calendar as CalendarIco, Check, ChevronDown, Plus } from 'lucide-react-native';
+import { ArrowLeft, Calendar as CalendarIco, Check, ChevronDown } from 'lucide-react-native';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { AppBar } from '../../components/AppBar';
 import { Button } from '../../components/Button';
 import { IconBtn } from '../../components/IconBtn';
-import { SectionHeader } from '../../components/SectionHeader';
 import { DebugPanel } from '../../components/DebugPanel';
 import { createCell, CellType } from '../../services/cellGroups';
 import { ApiError } from '../../services/api';
@@ -19,9 +18,8 @@ import type { Colors } from '../../theme/colors';
 import { useColors, useThemedStyles } from '../../theme/useThemedStyles';
 
 interface Props {
-  onBack: () => void;
-  onAddMembers: () => void;
-  onCreate: () => void;
+  onBack:    () => void;
+  onCreate:  (cellId: string) => void;  // called with the new cell's ID after creation
 }
 
 const CELL_TYPES: { value: CellType; label: string }[] = [
@@ -37,7 +35,7 @@ function formatDate(d: Date): string {
   });
 }
 
-export function LeaderCreateCellScreen({ onBack, onAddMembers, onCreate }: Props) {
+export function LeaderCreateCellScreen({ onBack, onCreate }: Props) {
   const colors     = useColors();
   const styles     = useThemedStyles(createStyles);
   const apiProfile = useProfileStore((s) => s.apiProfile);
@@ -66,15 +64,16 @@ export function LeaderCreateCellScreen({ onBack, onAddMembers, onCreate }: Props
     if (!area.trim())     { toast.error('Area is required.'); return; }
     setSaving(true);
     try {
-      await createCell({
+      const result = await createCell({
         name:         cellName.trim(),
         type:         cellType,
         area:         area.trim(),
         g12LeaderUid: apiProfile?.uid,
         meetingDate:  meetingDate.toISOString(),
       });
-      toast.success('Cell created.');
-      onCreate();
+      toast.success('Cell created. Now add members.');
+      const newCellId = (result.data as any)?.id ?? '';
+      onCreate(newCellId);
     } catch (err) {
       if (err instanceof ApiError) toast.error(err.message);
       else toast.error('Failed to create cell. Please try again.');
@@ -167,15 +166,6 @@ export function LeaderCreateCellScreen({ onBack, onAddMembers, onCreate }: Props
           />
         )}
 
-        {/* Members */}
-        <View style={styles.sectionHead}>
-          <SectionHeader title="Members (0)" actionLabel="Add" onAction={onAddMembers} />
-        </View>
-        <Pressable style={styles.addAnother} onPress={onAddMembers}>
-          <Plus size={14} color={colors.bodyGreen} />
-          <Text style={styles.addAnotherText}>Add member</Text>
-        </Pressable>
-
         <DebugPanel tags={['cells.create']} title="Create cell debug" />
       </ScrollView>
 
@@ -257,14 +247,6 @@ const createStyles = (colors: Colors) => StyleSheet.create({
   dropdownItemActive: { backgroundColor: colors.lightGray },
   dropdownText:       { flex: 1, fontSize: 14, color: colors.primary, fontWeight: '500' },
   dropdownTextActive: { fontWeight: '700' },
-
-  addAnother: {
-    flexDirection: 'row', alignItems: 'center', gap: 6,
-    backgroundColor: colors.lightGray, borderColor: colors.stroke, borderWidth: 1.5,
-    borderStyle: 'dashed', borderRadius: 12,
-    paddingVertical: 12, justifyContent: 'center', marginTop: 4,
-  },
-  addAnotherText: { fontSize: 12, fontWeight: '600', color: colors.bodyGreen },
 
   footer: {
     flexDirection: 'row', gap: 8,

@@ -3,46 +3,45 @@ import {
   ActivityIndicator, Pressable, ScrollView,
   StyleSheet, Text, TextInput, View,
 } from 'react-native';
-import { ArrowLeft, Check, Plus, Search, UserPlus, Users, X } from 'lucide-react-native';
+import { ArrowLeft, Check, Plus, Search, Users, X } from 'lucide-react-native';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { AppBar } from '../../components/AppBar';
 import { Avatar } from '../../components/Avatar';
 import { Button } from '../../components/Button';
 import { IconBtn } from '../../components/IconBtn';
 import { SectionHeader } from '../../components/SectionHeader';
+import { DebugPanel } from '../../components/DebugPanel';
 import { listUsers, ApiUser } from '../../services/userManagement';
 import { addCellMembers } from '../../services/cellGroups';
 import { ApiError } from '../../services/api';
 import { toast } from '../../store/uiStore';
-import { DebugPanel } from '../../components/DebugPanel';
 import type { Colors } from '../../theme/colors';
 import { useColors, useThemedStyles } from '../../theme/useThemedStyles';
 
 interface Props {
-  cellId?: string;   // provided when adding to an existing cell; absent during cell creation
-  onBack: () => void;
-  onDone: () => void;
+  cellId:   string;   // always required — cell must exist before adding members
+  onBack:   () => void;
+  onDone:   () => void;
 }
 
-interface AddedMember {
-  uid?:  string;
+interface SelectedMember {
+  uid:   string;
   name:  string;
   email: string;
-  kind:  'registered' | 'guest';
 }
 
 export function LeaderAddMembersScreen({ cellId, onBack, onDone }: Props) {
   const colors = useColors();
   const styles = useThemedStyles(createStyles);
 
-  const [query,     setQuery]     = useState('');
-  const [results,   setResults]   = useState<ApiUser[]>([]);
+  const [query,       setQuery]       = useState('');
+  const [results,     setResults]     = useState<ApiUser[]>([]);
   const [searching,   setSearching]   = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
-  const [added,       setAdded]       = useState<AddedMember[]>([]);
+  const [selected,    setSelected]    = useState<SelectedMember[]>([]);
   const [saving,      setSaving]      = useState(false);
 
-  // Debounced search — fires 400 ms after the user stops typing
+  // Debounced search — fires 400 ms after typing stops
   useEffect(() => {
     const q = query.trim();
     if (!q) { setResults([]); setSearchError(null); return; }
@@ -53,14 +52,26 @@ export function LeaderAddMembersScreen({ cellId, onBack, onDone }: Props) {
       try {
         const result = await listUsers({ q, status: 'approved' });
         const raw = result.data as any;
-        const items: ApiUser[] = Array.isArray(raw)
+        const allItems: ApiUser[] = Array.isArray(raw)
           ? raw
           : (raw?.items ?? raw?.users ?? []);
+
+        // Client-side filter as fallback (backend may not honour `q` param)
+        const qLower = q.toLowerCase();
+        const items = allItems.filter((u) => {
+          const name  = `${u.firstName} ${u.lastName}`.toLowerCase();
+          const email = (u.email ?? '').toLowerCase();
+          return name.includes(qLower) || email.includes(qLower);
+        });
+
+        console.log(`[AddMembers] search "${q}" → ${allItems.length} total, ${items.length} matched`);
         setResults(items);
       } catch (err: any) {
         setResults([]);
         if (err?.code === 'FORBIDDEN' || err?.status === 403) {
-          setSearchError('Member search is not available for your role. Add unregistered members as guests using the option below, or ask an admin to add registered members.');
+          setSearchError('Search is only available for admin accounts. Ask an admin to find and add members, or add them directly from the cell detail screen.');
+        } else {
+          setSearchError('Search failed. Check your connection and try again.');
         }
       } finally {
         setSearching(false);
@@ -70,72 +81,40 @@ export function LeaderAddMembersScreen({ cellId, onBack, onDone }: Props) {
     return () => clearTimeout(timer);
   }, [query]);
 
-  const q = query.trim();
+  const isSelected = (uid: string) => selected.some((m) => m.uid === uid);
 
-  // Always show guest card when there is a query — registered search may not be available
-  const exactMatch = results.find(
-    (r) => `${r.firstName} ${r.lastName}`.toLowerCase() === q.toLowerCase(),
-  );
-  const showGuestCard = q.length > 0 && !exactMatch && !searching;
-
-  const isAdded = (uid?: string, name?: string) =>
-    added.some((a) => (uid && a.uid === uid) || (!uid && a.name === name));
-
-  const addRegistered = (user: ApiUser) => {
-    if (isAdded(user.uid)) return;
-    setAdded((prev) => [
+  const addMember = (user: ApiUser) => {
+    if (isSelected(user.uid)) return;
+    setSelected((prev) => [
       ...prev,
-      {
-        uid:   user.uid,
-        name:  `${user.firstName} ${user.lastName}`.trim(),
-        email: user.email,
-        kind:  'registered',
-      },
+      { uid: user.uid, name: `${user.firstName} ${user.lastName}`.trim(), email: user.email },
     ]);
   };
 
-  const addGuest = () => {
-    const name = q;
-    if (!name || isAdded(undefined, name)) return;
-    setAdded((prev) => [...prev, { name, email: '—', kind: 'guest' }]);
-    setQuery('');
-  };
-
-  const remove = (index: number) =>
-    setAdded((prev) => prev.filter((_, i) => i !== index));
+  const removeMember = (uid: string) =>
+    setSelected((prev) => prev.filter((m) => m.uid !== uid));
 
   const handleDone = async () => {
-    if (added.length === 0) { onDone(); return; }
+    if (selected.length === 0) { onDone(); return; }
 
-    const registeredUids = added
-      .filter((m) => m.kind === 'registered' && m.uid)
-      .map((m) => m.uid!);
-
-    if (cellId && registeredUids.length > 0) {
-      setSaving(true);
-      try {
-        await addCellMembers(cellId, registeredUids);
-      } catch (err) {
-        if (err instanceof ApiError) toast.error(err.message);
-        else toast.error('Failed to add some members. Please try again.');
-        setSaving(false);
-        return;
-      }
+    setSaving(true);
+    try {
+      await addCellMembers(cellId, selected.map((m) => m.uid));
+      toast.success(`${selected.length} member${selected.length > 1 ? 's' : ''} added to cell.`);
+      onDone();
+    } catch (err) {
+      if (err instanceof ApiError) toast.error(err.message);
+      else toast.error('Failed to add members. Please try again.');
+    } finally {
       setSaving(false);
     }
-
-    const guestCount = added.filter((m) => m.kind === 'guest').length;
-    if (guestCount > 0) {
-      toast.info(`${guestCount} guest${guestCount > 1 ? 's' : ''} noted — invite them to join TCCR.`);
-    }
-
-    onDone();
   };
 
   return (
     <ScreenContainer edges={['top']} bg={colors.pageBg}>
       <AppBar
         title="Add members"
+        subtitle="Search existing TCCR members"
         leading={<IconBtn onPress={onBack}><ArrowLeft size={20} color={colors.primary} /></IconBtn>}
       />
 
@@ -146,48 +125,50 @@ export function LeaderAddMembersScreen({ cellId, onBack, onDone }: Props) {
           <TextInput
             value={query}
             onChangeText={setQuery}
-            placeholder="Search by name or email…"
+            placeholder="Search member by name or email…"
             placeholderTextColor={colors.muted}
             style={styles.searchInput}
             autoCapitalize="none"
             autoCorrect={false}
+            autoFocus
           />
           {searching ? (
             <ActivityIndicator size="small" color={colors.bodyGreen} />
           ) : query.length > 0 ? (
-            <Pressable onPress={() => setQuery('')} style={styles.clearBtn}>
+            <Pressable onPress={() => { setQuery(''); setResults([]); }} style={styles.clearBtn}>
               <X size={12} color={colors.bodyGreen} strokeWidth={2.5} />
             </Pressable>
           ) : null}
         </View>
+
         <Text style={styles.hint}>
-          Search a TCCR member by name or email. If they're not registered yet, save their name as a guest.
+          Only registered TCCR members can be added to a cell.
         </Text>
 
-        {/* Permission error */}
+        {/* Permission / network error */}
         {searchError && (
           <View style={styles.errorCard}>
             <Text style={styles.errorText}>{searchError}</Text>
           </View>
         )}
 
-        {/* Registered results */}
+        {/* Search results */}
         {results.length > 0 && (
           <>
             <Text style={styles.eyebrow}>
-              TCCR members · {results.length} match{results.length === 1 ? '' : 'es'}
+              {results.length} result{results.length === 1 ? '' : 's'}
             </Text>
             {results.map((user) => {
-              const name      = `${user.firstName} ${user.lastName}`.trim();
-              const alreadyIn = isAdded(user.uid);
+              const name    = `${user.firstName} ${user.lastName}`.trim();
+              const already = isSelected(user.uid);
               return (
                 <View key={user.uid} style={styles.resultRow}>
                   <Avatar size={36} name={name} />
                   <View style={styles.grow}>
-                    <Text style={styles.title}>{name}</Text>
+                    <Text style={styles.memberName}>{name}</Text>
                     <Text style={styles.muted}>{user.email}</Text>
                   </View>
-                  {alreadyIn ? (
+                  {already ? (
                     <View style={styles.addedBadge}>
                       <Check size={10} color={colors.successDeep} strokeWidth={3} />
                       <Text style={styles.addedBadgeText}>Added</Text>
@@ -197,7 +178,7 @@ export function LeaderAddMembersScreen({ cellId, onBack, onDone }: Props) {
                       variant="secondary"
                       size="sm"
                       leftIcon={<Plus size={12} color={colors.primary} />}
-                      onPress={() => addRegistered(user)}
+                      onPress={() => addMember(user)}
                     >
                       Add
                     </Button>
@@ -208,91 +189,59 @@ export function LeaderAddMembersScreen({ cellId, onBack, onDone }: Props) {
           </>
         )}
 
-        {/* Guest card */}
-        {showGuestCard && (
-          <>
-            <Text style={styles.eyebrow}>Not on TCCR yet?</Text>
-            <View style={styles.guestCard}>
-              <View style={styles.guestIco}>
-                <UserPlus size={16} color={colors.brand} />
-              </View>
-              <View style={styles.grow}>
-                <Text style={styles.title}>Add "{q}" as guest</Text>
-                <Text style={styles.muted}>They'll appear in your cell. Invite them to join TCCR later.</Text>
-              </View>
-              <Button
-                variant="primary"
-                size="sm"
-                leftIcon={<Plus size={12} color={colors.white} />}
-                onPress={addGuest}
-              >
-                Save
-              </Button>
-            </View>
-          </>
-        )}
-
-        {/* Empty state */}
-        {!q && added.length === 0 && (
+        {/* No query — empty state */}
+        {!query.trim() && selected.length === 0 && (
           <View style={styles.empty}>
             <View style={styles.emptyRing}>
               <Users size={26} color={colors.bodyGreen} />
             </View>
-            <Text style={styles.emptyTitle}>Pick or invite</Text>
+            <Text style={styles.emptyTitle}>Search for members</Text>
             <Text style={styles.emptyBody}>
-              Search a name above, pick a registered member, or save a typed name as a guest.
+              Type a name or email above to find a TCCR member to add to this cell.
             </Text>
           </View>
         )}
 
-        {/* Added list */}
-        {added.length > 0 && (
+        {/* Selected list */}
+        {selected.length > 0 && (
           <>
             <View style={styles.sectionHead}>
-              <SectionHeader title={`To be added (${added.length})`} />
+              <SectionHeader title={`Selected (${selected.length})`} />
             </View>
-            {added.map((m, i) => (
-              <View
-                key={`${m.uid ?? m.name}-${i}`}
-                style={[styles.addedRow, m.kind === 'guest' && styles.addedRowGuest]}
-              >
-                <Avatar size={28} name={m.name} variant={m.kind === 'guest' ? 'default' : 'lime'} />
+            {selected.map((m) => (
+              <View key={m.uid} style={styles.selectedRow}>
+                <Avatar size={28} name={m.name} variant="lime" />
                 <View style={styles.grow}>
-                  <Text style={styles.title}>{m.name}</Text>
-                  <Text style={styles.muted}>
-                    {m.kind === 'guest' ? 'Guest · not on TCCR yet' : m.email}
-                  </Text>
+                  <Text style={styles.memberName}>{m.name}</Text>
+                  <Text style={styles.muted}>{m.email}</Text>
                 </View>
-                {m.kind === 'guest' && (
-                  <View style={styles.guestPill}>
-                    <Text style={styles.guestPillText}>Guest</Text>
-                  </View>
-                )}
-                <Pressable onPress={() => remove(i)} style={styles.xBtn}>
+                <Pressable onPress={() => removeMember(m.uid)} style={styles.xBtn}>
                   <X size={13} color={colors.bodyGreen} strokeWidth={2.5} />
                 </Pressable>
               </View>
             ))}
           </>
         )}
+
+        <DebugPanel tags={['users.list', 'cells.addMembers']} title="Add members debug" />
       </ScrollView>
 
-      <DebugPanel tags={['users.list', 'cells.addMembers']} title="Add members debug" />
-
       <View style={styles.footer}>
-        <Button variant="secondary" style={{ flex: 1 }} onPress={onBack}>Cancel</Button>
+        <Button variant="secondary" style={{ flex: 1 }} onPress={onBack}>
+          {selected.length === 0 ? 'Skip' : 'Cancel'}
+        </Button>
         <Button
           variant="primary"
           style={{ flex: 1 }}
           leftIcon={<Check size={16} color={colors.white} />}
-          disabled={saving || added.length === 0}
+          disabled={saving || selected.length === 0}
           onPress={handleDone}
         >
           {saving
             ? 'Adding…'
-            : added.length > 0
-              ? `Add ${added.length} member${added.length > 1 ? 's' : ''}`
-              : 'Done'}
+            : selected.length > 0
+              ? `Add ${selected.length} member${selected.length > 1 ? 's' : ''}`
+              : 'Add members'}
         </Button>
       </View>
     </ScreenContainer>
@@ -309,78 +258,51 @@ const createStyles = (colors: Colors) => StyleSheet.create({
     borderRadius: 12, paddingHorizontal: 14, height: 48,
   },
   searchInput: { flex: 1, fontSize: 14, color: colors.primary, padding: 0 },
-  clearBtn:    {
+  clearBtn: {
     width: 24, height: 24, borderRadius: 12,
-    backgroundColor: colors.lightGray,
-    alignItems: 'center', justifyContent: 'center',
+    backgroundColor: colors.lightGray, alignItems: 'center', justifyContent: 'center',
   },
 
-  hint:    { fontSize: 12, color: colors.bodyGreen, lineHeight: 17 },
+  hint:     { fontSize: 12, color: colors.bodyGreen, lineHeight: 17 },
+  eyebrow:  { fontSize: 10, fontWeight: '600', color: colors.bodyGreen, letterSpacing: 0.6, textTransform: 'uppercase', marginTop: 6 },
+
   errorCard: {
-    backgroundColor: colors.warningBg,
-    borderColor: '#F3DAA8', borderWidth: 1,
+    backgroundColor: colors.warningBg, borderColor: '#F3DAA8', borderWidth: 1,
     borderRadius: 12, padding: 12,
   },
   errorText: { fontSize: 12, color: colors.warning, lineHeight: 17, fontWeight: '600' },
-  eyebrow: {
-    fontSize: 10, fontWeight: '600', color: colors.bodyGreen,
-    letterSpacing: 0.6, textTransform: 'uppercase', marginTop: 6,
-  },
-  title:   { fontSize: 13, fontWeight: '700', color: colors.primary },
-  muted:   { fontSize: 11, color: colors.bodyGreen },
-  grow:    { flex: 1, minWidth: 0 },
 
   resultRow: {
     flexDirection: 'row', alignItems: 'center', gap: 10,
     backgroundColor: colors.surface, borderColor: colors.stroke, borderWidth: 1,
     borderRadius: 12, padding: 10,
   },
+  memberName: { fontSize: 13, fontWeight: '700', color: colors.primary },
+  muted:      { fontSize: 11, color: colors.bodyGreen },
+  grow:       { flex: 1, minWidth: 0 },
+
   addedBadge: {
     flexDirection: 'row', alignItems: 'center', gap: 4,
-    backgroundColor: colors.successBg,
-    paddingHorizontal: 8, paddingVertical: 4, borderRadius: 9999,
+    backgroundColor: colors.successBg, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 9999,
   },
   addedBadgeText: { fontSize: 11, fontWeight: '700', color: colors.successDeep },
-
-  guestCard: {
-    flexDirection: 'row', alignItems: 'center', gap: 10,
-    padding: 12, borderRadius: 12,
-    backgroundColor: 'rgba(188,233,85,0.10)',
-    borderColor: 'rgba(188,233,85,0.35)', borderWidth: 1, borderStyle: 'dashed',
-  },
-  guestIco: {
-    width: 36, height: 36, borderRadius: 18,
-    backgroundColor: colors.accent,
-    alignItems: 'center', justifyContent: 'center',
-  },
 
   empty:      { alignItems: 'center', paddingVertical: 30, gap: 8 },
   emptyRing:  {
     width: 64, height: 64, borderRadius: 32,
-    backgroundColor: colors.lightGray,
-    alignItems: 'center', justifyContent: 'center',
+    backgroundColor: colors.lightGray, alignItems: 'center', justifyContent: 'center',
   },
   emptyTitle: { fontSize: 16, fontWeight: '700', color: colors.primary, marginTop: 4 },
-  emptyBody:  {
-    fontSize: 13, color: colors.bodyGreen,
-    textAlign: 'center', maxWidth: 260, lineHeight: 18,
-  },
+  emptyBody:  { fontSize: 13, color: colors.bodyGreen, textAlign: 'center', maxWidth: 260, lineHeight: 18 },
 
-  addedRow: {
+  selectedRow: {
     flexDirection: 'row', alignItems: 'center', gap: 10,
     backgroundColor: colors.surface, borderColor: colors.stroke, borderWidth: 1,
     borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10,
   },
-  addedRowGuest: { backgroundColor: colors.warningBg, borderColor: '#F3DAA8' },
-  guestPill:     {
-    backgroundColor: colors.warningBg,
-    paddingHorizontal: 8, paddingVertical: 3, borderRadius: 9999,
-  },
-  guestPillText: { fontSize: 11, fontWeight: '600', color: colors.warning },
-  xBtn:          {
+  xBtn: {
     width: 26, height: 26, borderRadius: 13,
-    backgroundColor: colors.lightGray,
-    alignItems: 'center', justifyContent: 'center',
+    backgroundColor: colors.lightGray, alignItems: 'center', justifyContent: 'center',
   },
 
   footer: {

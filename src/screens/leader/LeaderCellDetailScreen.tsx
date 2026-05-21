@@ -22,9 +22,11 @@ import { Tabs } from '../../components/Tabs';
 import { EmptyState } from '../../components/EmptyState';
 import { getCellById, getCellMembers, ApiCellGroup, ApiCellMember } from '../../services/cellGroups';
 import { listCellReports, ApiCellReport } from '../../services/cellReports';
+import { getUserById, ApiUserDetail } from '../../services/userManagement';
 import { ApiError } from '../../services/api';
 import { toast } from '../../store/uiStore';
 import { SectionHeader } from '../../components/SectionHeader';
+import { DebugPanel } from '../../components/DebugPanel';
 import type { Colors } from '../../theme/colors';
 import { useColors, useThemedStyles } from '../../theme/useThemedStyles';
 
@@ -44,11 +46,13 @@ export function LeaderCellDetailScreen({
 }: Props) {
   const colors = useColors();
   const styles = useThemedStyles(createStyles);
-  const [tab,     setTab]     = useState<'reports' | 'members'>('reports');
-  const [cell,    setCell]    = useState<ApiCellGroup | null>(null);
-  const [members, setMembers] = useState<ApiCellMember[]>([]);
-  const [reports, setReports] = useState<ApiCellReport[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [tab,        setTab]        = useState<'reports' | 'members'>('reports');
+  const [cell,       setCell]       = useState<ApiCellGroup | null>(null);
+  const [members,    setMembers]    = useState<ApiCellMember[]>([]);
+  const [reports,    setReports]    = useState<ApiCellReport[]>([]);
+  const [loading,    setLoading]    = useState(true);
+  const [userDetails, setUserDetails] = useState<Record<string, ApiUserDetail>>({});
+  const [memberDebug, setMemberDebug] = useState<string>('loading…');
 
   useEffect(() => {
     let cancelled = false;
@@ -61,7 +65,6 @@ export function LeaderCellDetailScreen({
       ]);
       if (cancelled) return;
       if (cellRes.status === 'fulfilled')    setCell(cellRes.value.data);
-      if (membersRes.status === 'fulfilled') setMembers(membersRes.value.data.items ?? []);
       if (reportsRes.status === 'fulfilled') {
         const raw = reportsRes.value.data as any;
         setReports(Array.isArray(raw) ? raw : (raw?.items ?? raw?.reports ?? []));
@@ -75,7 +78,58 @@ export function LeaderCellDetailScreen({
           toast.error('Failed to load cell.');
         }
       }
-      setLoading(false);
+
+      // Extract members from the cell response — §13.4 embeds [{uid, displayName}]
+      if (cellRes.status === 'fulfilled') {
+        const cellData = cellRes.value.data as any;
+        const rawMembers: any[] = cellData?.members ?? [];
+
+        const debugLines: string[] = [`cell.members count: ${rawMembers.length}`];
+        debugLines.push(`raw[0]: ${JSON.stringify(rawMembers[0] ?? 'empty')}`);
+
+        // Normalise member shapes
+        const normalised: ApiCellMember[] = rawMembers.map((item: any) => {
+          if (typeof item === 'string') return { uid: item, displayName: '' };
+          const displayName = item.displayName ?? item.name ??
+            (item.firstName ? `${item.firstName} ${item.lastName ?? ''}`.trim() : '');
+          return { uid: item.uid ?? item.id ?? item.userId ?? '', displayName };
+        });
+
+        setMembers(normalised);
+
+        // Fetch real user details for each member UID (name, phone, photo)
+        const uids = normalised.map((m) => m.uid).filter(Boolean);
+        debugLines.push(`UIDs to fetch: ${uids.length}`);
+
+        if (uids.length > 0) {
+          const detailResults = await Promise.allSettled(uids.map((uid) => getUserById(uid)));
+          if (!cancelled) {
+            const map: Record<string, ApiUserDetail> = {};
+            let successCount = 0;
+            let failCount = 0;
+
+            detailResults.forEach((res, i) => {
+              if (res.status === 'fulfilled') {
+                map[uids[i]] = res.value.data;
+                successCount++;
+                debugLines.push(`✓ ${uids[i].slice(0, 8)}: ${res.value.data.firstName} ${res.value.data.lastName} | phone: ${res.value.data.phone ?? 'none'}`);
+              } else {
+                failCount++;
+                const err = (res as any).reason;
+                const code = err?.code ?? err?.status ?? 'unknown';
+                debugLines.push(`✗ ${uids[i].slice(0, 8)}: ${code} — ${err?.message ?? 'failed'}`);
+              }
+            });
+
+            debugLines.push(`Result: ${successCount} ok / ${failCount} failed`);
+            setUserDetails(map);
+          }
+        }
+
+        if (!cancelled) setMemberDebug(debugLines.join('\n'));
+      }
+
+      if (!cancelled) setLoading(false);
     };
     load();
     return () => { cancelled = true; };
@@ -159,6 +213,16 @@ export function LeaderCellDetailScreen({
 
           {tab === 'members' && (
             <>
+              {/* ── DEBUG — remove after testing ─────────────────────────── */}
+              <View style={{ backgroundColor: '#0d1117', borderRadius: 10, padding: 10, marginBottom: 8 }}>
+                <Text style={{ fontSize: 9, fontWeight: '700', color: '#BCE955', letterSpacing: 0.6, marginBottom: 4 }}>MEMBER DEBUG</Text>
+                {memberDebug.split('\n').map((line, i) => (
+                  <Text key={i} style={{ fontSize: 9, color: '#8b949e', fontFamily: 'monospace' }}>{line}</Text>
+                ))}
+              </View>
+              <DebugPanel tags={['users.getById']} title="User details debug" />
+              {/* ─────────────────────────────────────────────────────────── */}
+
               {!readOnly && (
                 <SectionHeader
                   title={`${members.length} member${members.length !== 1 ? 's' : ''}`}
@@ -176,17 +240,38 @@ export function LeaderCellDetailScreen({
               ) : (
                 <View style={styles.listCard}>
                   {members.map((m, i) => {
-                    const name     = m.displayName;
+                    const detail   = userDetails[m.uid];
+                    // Name priority: getUserById result → displayName from cell → 'Member'
+                    const fullName = detail
+                      ? `${detail.firstName} ${detail.lastName}`.trim()
+                      : (m.displayName && m.displayName.trim().length > 0)
+                        ? m.displayName.trim()
+                        : 'Member';
+                    const photoUri = detail?.profilePhotoUrl ?? undefined;
+                    const phone    = detail?.phone ?? null;
                     const isLeader = cell?.leaderUid === m.uid;
+                    // Safe unique key — never show empty string key
+                    const keyProp  = (m.uid && m.uid.length > 0) ? m.uid : `member-idx-${i}`;
                     return (
                       <View
-                        key={m.uid}
+                        key={keyProp}
                         style={[styles.listRow, i < members.length - 1 && styles.listRowBorder]}
                       >
-                        <Avatar size={36} name={name} variant={isLeader ? 'dark' : 'default'} />
+                        <Avatar
+                          size={44}
+                          name={fullName}
+                          variant={isLeader ? 'dark' : 'default'}
+                          photoUri={photoUri}
+                        />
                         <View style={styles.grow}>
-                          <Text style={styles.cardTitle}>{name}</Text>
-                          <Text style={styles.muted}>{isLeader ? 'Cell leader' : 'Member'}</Text>
+                          <Text style={styles.cardTitle}>{fullName}</Text>
+                          <Text style={styles.muted}>
+                            {phone
+                              ? phone
+                              : isLeader
+                                ? 'Cell leader'
+                                : 'Member'}
+                          </Text>
                         </View>
                         {isLeader && (
                           <View style={styles.leaderBadge}>
