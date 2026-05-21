@@ -494,9 +494,6 @@ function CurriculumTree({ semesters, navigation }: { semesters: SemesterRow[]; n
                           <Text style={styles.curSubjectCount}>
                             {sub.lessons.length} lesson{sub.lessons.length === 1 ? '' : 's'}
                           </Text>
-                          {(sub as any).youtubeVideoId ? (
-                            <PlayCircle size={12} color={colors.error} />
-                          ) : null}
                           <ChevronRight size={14} color="rgba(255,255,255,0.5)" />
                         </View>
                       </View>

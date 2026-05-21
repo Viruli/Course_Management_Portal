@@ -22,7 +22,6 @@ import {
 import {
   createSubject, updateSubject, deleteSubject,
   listLessons,
-  youtubeIdFromInput, youtubeUrlFromId,
 } from '../../services/subjects';
 import { listSemesters } from '../../services/semesters';
 import {
@@ -179,7 +178,6 @@ export function CourseBuilderScreen({ route, navigation }: Props) {
   const [subModal,  setSubModal]  = useState<{ semesterId: string } | null>(null);
   const [subTitle,  setSubTitle]  = useState('');
   const [subDesc,   setSubDesc]   = useState('');
-  const [subUrl,    setSubUrl]    = useState('');
   const [subError,  setSubError]  = useState('');
   const [subSaving, setSubSaving] = useState(false);
 
@@ -344,16 +342,9 @@ export function CourseBuilderScreen({ route, navigation }: Props) {
     updateSemester(semesterId, { [field]: value || undefined }).catch(() => {});
   };
 
-  const onUpdateSubjectDetails = (semId: string, subId: string, field: 'description' | 'youtubeVideoId', value: string) => {
-    if (field === 'youtubeVideoId') {
-      const id = youtubeIdFromInput(value);
-      const url = id ? youtubeUrlFromId(id) : null;
-      patchSubject(semId, subId, { youtubeVideoId: url });
-      if (url) updateSubject(subId, { youtubeVideoId: url }).catch(() => {});
-    } else {
-      patchSubject(semId, subId, { description: value });
-      updateSubject(subId, { description: value }).catch(() => {});
-    }
+  const onUpdateSubjectDescription = (semId: string, subId: string, value: string) => {
+    patchSubject(semId, subId, { description: value });
+    updateSubject(subId, { description: value }).catch(() => {});
   };
 
   const onRemoveSemester = async (semesterId: string) => {
@@ -365,7 +356,7 @@ export function CourseBuilderScreen({ route, navigation }: Props) {
 
   const onOpenSubjectModal = (semesterId: string) => {
     setSubModal({ semesterId });
-    setSubTitle(''); setSubDesc(''); setSubUrl(''); setSubError('');
+    setSubTitle(''); setSubDesc(''); setSubError('');
   };
 
   const onSubmitSubject = async () => {
@@ -377,15 +368,6 @@ export function CourseBuilderScreen({ route, navigation }: Props) {
         title:       subTitle.trim(),
         description: subDesc.trim(),
       };
-      if (subUrl.trim()) {
-        const id = youtubeIdFromInput(subUrl.trim());
-        if (!id) {
-          setSubError("That doesn't look like a valid YouTube URL or ID.");
-          setSubSaving(false);
-          return;
-        }
-        payload.youtubeVideoId = youtubeUrlFromId(id);
-      }
       const r = await createSubject(subModal.semesterId, payload);
       addSubject(subModal.semesterId, r.data.id, r.data.title);
       setSubModal(null);
@@ -775,22 +757,12 @@ export function CourseBuilderScreen({ route, navigation }: Props) {
                                   <Text style={styles.subDetailLabel}>Description</Text>
                                   <TextInput
                                     value={(sub as any).description ?? ''}
-                                    onChangeText={(v) => onUpdateSubjectDetails(sem.id, sub.id, 'description', v)}
+                                    onChangeText={(v) => onUpdateSubjectDescription(sem.id, sub.id, v)}
                                     placeholder="Subject description…"
                                     placeholderTextColor={colors.muted}
                                     style={styles.subDetailInput}
                                     multiline
                                     numberOfLines={3}
-                                  />
-                                  <Text style={styles.subDetailLabel}>YouTube URL</Text>
-                                  <TextInput
-                                    value={(sub as any).youtubeVideoId ?? ''}
-                                    onChangeText={(v) => onUpdateSubjectDetails(sem.id, sub.id, 'youtubeVideoId', v)}
-                                    placeholder="https://www.youtube.com/watch?v=…"
-                                    placeholderTextColor={colors.muted}
-                                    style={styles.subDetailInput}
-                                    autoCapitalize="none"
-                                    keyboardType="url"
                                   />
                                 </View>
                               )}
@@ -1014,16 +986,6 @@ export function CourseBuilderScreen({ route, navigation }: Props) {
               placeholderTextColor="#999"
               multiline
               maxLength={2000}
-            />
-            <TextInput
-              style={subStyles.input}
-              value={subUrl}
-              onChangeText={(t) => { setSubUrl(t); setSubError(''); }}
-              placeholder="YouTube URL or video ID (optional)"
-              placeholderTextColor="#999"
-              autoCapitalize="none"
-              autoCorrect={false}
-              keyboardType="url"
             />
             {subError ? <Text style={subStyles.error}>{subError}</Text> : null}
             <Button full disabled={subSaving} onPress={onSubmitSubject}>

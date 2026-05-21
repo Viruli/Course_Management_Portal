@@ -1,9 +1,9 @@
 import React from 'react';
 import {
-  Image, Linking, Pressable, ScrollView, StyleSheet, Text, View,
+  Pressable, ScrollView, StyleSheet, Text, View,
 } from 'react-native';
 import {
-  ArrowLeft, TvMinimalPlay, Paperclip, ChevronRight, BookOpen, PlayCircle,
+  ArrowLeft, Paperclip, ChevronRight, PlayCircle,
 } from 'lucide-react-native';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { AppBar } from '../../components/AppBar';
@@ -24,45 +24,16 @@ interface Props {
   navigation: any;
 }
 
-function youtubeThumbnail(videoId: string): string {
-  return `https://img.youtube.com/vi/${videoId}/hqdefault.jpg`;
-}
-
-function youtubeUrl(videoId: string): string {
-  return `https://www.youtube.com/watch?v=${videoId}`;
-}
-
-function extractYoutubeId(url: string): string | null {
-  if (!url) return null;
-  if (/^[A-Za-z0-9_-]{11}$/.test(url.trim())) return url.trim();
-  const patterns = [
-    /youtu\.be\/([A-Za-z0-9_-]{11})/,
-    /youtube\.com\/watch\?v=([A-Za-z0-9_-]{11})/,
-    /youtube\.com\/embed\/([A-Za-z0-9_-]{11})/,
-    /youtube\.com\/shorts\/([A-Za-z0-9_-]{11})/,
-  ];
-  for (const p of patterns) {
-    const m = url.match(p);
-    if (m) return m[1];
-  }
-  return null;
-}
 
 export function SubjectDetailScreen({ route, navigation }: Props) {
   const colors = useColors();
   const styles = useThemedStyles(createStyles);
   const { semesterTitle, subject } = route.params;
 
-  // Subject may store a raw ID or a URL for the video.
-  const ytId = subject.youtubeVideoId
-    ? extractYoutubeId(subject.youtubeVideoId) ?? subject.youtubeVideoId
-    : null;
-
   const openLesson = (lesson: ApiLesson) => {
     navigation.navigate('LessonDetail', {
       semesterTitle,
       subjectTitle: subject.title,
-      subjectVideoId: subject.youtubeVideoId ?? null,
       lesson,
     });
   };
@@ -76,28 +47,6 @@ export function SubjectDetailScreen({ route, navigation }: Props) {
       />
 
       <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
-        {/* Subject video */}
-        {ytId ? (
-          <View style={styles.section}>
-            <Text style={styles.sectionLabel}>Video</Text>
-            <Pressable onPress={() => Linking.openURL(youtubeUrl(ytId))} style={styles.videoCard}>
-              <Image
-                source={{ uri: youtubeThumbnail(ytId) }}
-                style={styles.thumbnail}
-                resizeMode="cover"
-              />
-              <View style={styles.playOverlay}>
-                <TvMinimalPlay size={36} color={colors.white} fill={colors.error} />
-              </View>
-              <View style={styles.watchBadge}>
-                <TvMinimalPlay size={11} color={colors.white} />
-                <Text style={styles.watchBadgeText}>Watch on YouTube</Text>
-              </View>
-            </Pressable>
-            <Text style={styles.videoIdText}>Video ID: {ytId}</Text>
-          </View>
-        ) : null}
-
         {/* Subject description */}
         {subject.description ? (
           <View style={styles.section}>
@@ -186,27 +135,6 @@ const createStyles = (colors: Colors) => StyleSheet.create({
   },
   body2: { fontSize: 14, color: colors.primary, lineHeight: 21 },
   muted: { fontSize: 13, color: colors.muted },
-
-  // Video card
-  videoCard: {
-    borderRadius: 14, overflow: 'hidden',
-    backgroundColor: colors.brand, aspectRatio: 16 / 9,
-    justifyContent: 'center', alignItems: 'center',
-  },
-  thumbnail: { ...StyleSheet.absoluteFillObject },
-  playOverlay: {
-    width: 64, height: 64, borderRadius: 32,
-    backgroundColor: 'rgba(0,0,0,0.45)',
-    justifyContent: 'center', alignItems: 'center',
-  },
-  watchBadge: {
-    position: 'absolute', bottom: 10, right: 10,
-    flexDirection: 'row', alignItems: 'center', gap: 4,
-    backgroundColor: 'rgba(0,0,0,0.6)',
-    paddingHorizontal: 10, paddingVertical: 5, borderRadius: 99,
-  },
-  watchBadgeText: { fontSize: 11, fontWeight: '700', color: colors.white },
-  videoIdText: { fontSize: 11, color: colors.muted, fontFamily: 'monospace' as any },
 
   // Attachments
   attachRow: {

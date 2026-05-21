@@ -84,7 +84,6 @@ export function StudentSubjectScreen({ route, navigation }: Props) {
   const semesterId  = subject?.semesterId as string | undefined;
   const title       = subject?.title ?? subject?.name ?? 'Subject';
   const description = subject?.description ?? null;
-  const ytId        = extractYoutubeId(subject?.youtubeVideoId ?? subject?.url);
   const attachments: any[] = subject?.attachments ?? [];
 
   // Derive subject index from semester if available
@@ -205,40 +204,6 @@ export function StudentSubjectScreen({ route, navigation }: Props) {
         contentContainerStyle={styles.body}
         showsVerticalScrollIndicator={false}
       >
-        {/* YouTube video — thumbnail tap-to-play */}
-        {ytId ? (
-          <Pressable
-            style={[styles.videoCard, { height: VIDEO_HEIGHT }]}
-            onPress={() => {
-              const appUrl = `youtube://watch?v=${ytId}`;
-              const webUrl = `https://www.youtube.com/watch?v=${ytId}`;
-              Linking.canOpenURL(appUrl)
-                .then((ok) => Linking.openURL(ok ? appUrl : webUrl))
-                .catch(() => Linking.openURL(webUrl));
-            }}
-          >
-            <Image
-              source={{ uri: `https://img.youtube.com/vi/${ytId}/hqdefault.jpg` }}
-              style={StyleSheet.absoluteFill}
-              resizeMode="cover"
-            />
-            <View style={styles.videoOverlay} />
-            <View style={styles.ytPlayBtn}>
-              <TvMinimalPlay size={28} color="#fff" />
-            </View>
-            <View style={styles.youtubeBadge}>
-              <Text style={styles.youtubeBadgeText}>▶ YOUTUBE</Text>
-            </View>
-            <View style={styles.tapHint}>
-              <Text style={styles.tapHintText}>Tap to watch</Text>
-            </View>
-          </Pressable>
-        ) : (
-          <View style={[styles.videoCard, { height: VIDEO_HEIGHT }, styles.videoCardEmpty]}>
-            <TvMinimalPlay size={28} color="rgba(255,255,255,0.25)" />
-            <Text style={styles.noVideoText}>No video for this subject</Text>
-          </View>
-        )}
 
         {/* ── DEBUG CARD ── remove after testing ───────────────────────── */}
         <View style={{ backgroundColor: '#0d1117', borderRadius: 10, padding: 10, gap: 3 }}>
