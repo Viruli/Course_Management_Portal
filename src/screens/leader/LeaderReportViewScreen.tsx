@@ -1,5 +1,5 @@
-import React from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { ArrowLeft, Check, Clock, MoreVertical } from 'lucide-react-native';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { AppBar } from '../../components/AppBar';
@@ -7,102 +7,135 @@ import { Avatar } from '../../components/Avatar';
 import { Badge } from '../../components/Badge';
 import { IconBtn } from '../../components/IconBtn';
 import { SectionHeader } from '../../components/SectionHeader';
+import { getCellReport, ApiCellReportDetail } from '../../services/cellReports';
+import { ApiError } from '../../services/api';
+import { toast } from '../../store/uiStore';
 import type { Colors } from '../../theme/colors';
 import { useColors, useThemedStyles } from '../../theme/useThemedStyles';
 
 interface Props {
-  onBack: () => void;
+  cellId?:   string;
+  reportId?: string;
+  onBack:    () => void;
 }
 
-const PRESENT = [
-  { initials: 'TJ', name: 'Tharushi Jayawardena' },
-  { initials: 'SK', name: 'Sithuru Kawinda' },
-  { initials: 'RP', name: 'Ruwan Perera' },
-  { initials: 'MR', name: 'Maya R. (visitor)' },
-];
-
-const ABSENT = [
-  { initials: 'AN', name: 'Anjali Silva', contacted: true  },
-  { initials: 'KB', name: 'Kasun B.',     contacted: false },
-];
-
-export function LeaderReportViewScreen({ onBack }: Props) {
+export function LeaderReportViewScreen({ cellId, reportId, onBack }: Props) {
   const colors = useColors();
   const styles = useThemedStyles(createStyles);
+
+  const [report,  setReport]  = useState<ApiCellReportDetail | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (!cellId || !reportId) { setLoading(false); return; }
+    let cancelled = false;
+    getCellReport(cellId, reportId).then((r) => {
+      if (!cancelled) { setReport(r.data); setLoading(false); }
+    }).catch((err) => {
+      if (cancelled) return;
+      setLoading(false);
+      if (err instanceof ApiError) toast.error(err.message);
+      else toast.error('Failed to load report.');
+      onBack();
+    });
+    return () => { cancelled = true; };
+  }, [cellId, reportId]);
+
+  const present = report?.attendance?.filter((a) => a.status === 'present') ?? [];
+  const absent  = report?.attendance?.filter((a) => a.status === 'absent')  ?? [];
+  const dateStr = report?.date ? new Date(report.date).toDateString() : '—';
+  const filedAt = report?.createdAt ? new Date(report.createdAt).toLocaleString() : '—';
 
   return (
     <ScreenContainer edges={['top']} bg={colors.pageBg}>
       <AppBar
         title="Cell report"
-        subtitle="Care · Wed, May 14, 2026"
+        subtitle={report ? `${report.cellType ?? 'Care'} · ${dateStr}` : 'Loading…'}
         leading={<IconBtn onPress={onBack}><ArrowLeft size={20} color={colors.primary} /></IconBtn>}
         trailing={<IconBtn><MoreVertical size={18} color={colors.primary} /></IconBtn>}
       />
 
-      <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
-        {/* Hero summary */}
-        <View style={styles.hero}>
-          <View style={styles.heroGlow} pointerEvents="none" />
-          <View style={styles.heroRow}>
-            <View style={styles.heroBadge}><Text style={styles.heroBadgeText}>Submitted</Text></View>
-            <View style={{ flex: 1 }} />
-            <Text style={styles.heroId}>#R-0142</Text>
-          </View>
-          <Text style={styles.heroH}>10/12 present</Text>
-          <Text style={styles.heroSub}>7:00 PM – 8:30 PM · 1h 30m · Pastor Roshan's home</Text>
-          <View style={styles.statsRow}>
-            <View style={styles.statTile}><Text style={styles.statN}>10</Text><Text style={styles.statL}>Present</Text></View>
-            <View style={styles.statTile}><Text style={styles.statN}>2</Text><Text style={styles.statL}>Absent</Text></View>
-            <View style={styles.statTile}><Text style={styles.statN}>9/10</Text><Text style={styles.statL}>Satisfaction</Text></View>
-          </View>
-        </View>
-
-        <View style={styles.sectionHead}><SectionHeader title="Subject" /></View>
-        <View style={styles.card}>
-          <View style={styles.pillRow}>
-            <View style={styles.pill}><Text style={styles.pillText}>Sunday Sermon</Text></View>
-            <View style={styles.pill}><Text style={styles.pillText}>Care</Text></View>
-          </View>
-          <Text style={styles.cardTitle}>Psalm 23</Text>
-          <Text style={styles.muted}>Discussed in English · led by Sahan W.</Text>
-        </View>
-
-        <View style={styles.sectionHead}><SectionHeader title={`Participants (${PRESENT.length})`} /></View>
-        <View style={styles.listCard}>
-          {PRESENT.map((m, i) => (
-            <View key={m.initials + i} style={[styles.listRow, i < PRESENT.length - 1 && styles.listRowBorder]}>
-              <Avatar size={30} name={m.name} />
-              <View style={styles.grow}><Text style={styles.cardTitle}>{m.name}</Text></View>
-              <Badge tone="success" icon={<Check size={10} color={colors.successDeep} strokeWidth={3} />}>Present</Badge>
+      {loading ? (
+        <ActivityIndicator color={colors.primary} style={{ marginTop: 40 }} />
+      ) : (
+        <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
+          {/* Hero summary */}
+          <View style={styles.hero}>
+            <View style={styles.heroGlow} pointerEvents="none" />
+            <View style={styles.heroRow}>
+              <View style={styles.heroBadge}><Text style={styles.heroBadgeText}>Submitted</Text></View>
+              <View style={{ flex: 1 }} />
+              <Text style={styles.heroId}>{report?.id?.slice(0, 8) ?? '—'}</Text>
             </View>
-          ))}
-        </View>
-
-        <View style={styles.sectionHead}><SectionHeader title={`Absent (${ABSENT.length})`} /></View>
-        <View style={styles.listCard}>
-          {ABSENT.map((m, i) => (
-            <View key={m.initials + i} style={[styles.listRow, i < ABSENT.length - 1 && styles.listRowBorder]}>
-              <Avatar size={30} name={m.name} variant="default" />
-              <View style={styles.grow}><Text style={styles.cardTitle}>{m.name}</Text></View>
-              {m.contacted
-                ? <Badge tone="success" icon={<Check size={10} color={colors.successDeep} strokeWidth={3} />}>Contacted</Badge>
-                : <Badge tone="warning" icon={<Clock size={10} color={colors.warning} />}>Not yet</Badge>}
+            <Text style={styles.heroH}>{present.length}/{present.length + absent.length} present</Text>
+            <Text style={styles.heroSub}>
+              {report?.timeStarted ?? '—'}{report?.timeEnded ? ` – ${report.timeEnded}` : ''}{report?.location ? ` · ${report.location}` : ''}
+            </Text>
+            <View style={styles.statsRow}>
+              <View style={styles.statTile}><Text style={styles.statN}>{present.length}</Text><Text style={styles.statL}>Present</Text></View>
+              <View style={styles.statTile}><Text style={styles.statN}>{absent.length}</Text><Text style={styles.statL}>Absent</Text></View>
+              <View style={styles.statTile}>
+                <Text style={styles.statN}>{report?.satisfactionRate != null ? `${report.satisfactionRate}/5` : '—'}</Text>
+                <Text style={styles.statL}>Satisfaction</Text>
+              </View>
             </View>
-          ))}
-        </View>
+          </View>
 
-        <View style={styles.sectionHead}><SectionHeader title="Notes" /></View>
-        <View style={styles.card}>
-          <Text style={styles.notes}>
-            Strong worship time. Maya R. is opening up — pray for follow-up next week. Visitors: 1. Children: 0.
-          </Text>
-        </View>
+          <View style={styles.sectionHead}><SectionHeader title="Subject" /></View>
+          <View style={styles.card}>
+            <View style={styles.pillRow}>
+              {report?.subjectDiscussed ? <View style={styles.pill}><Text style={styles.pillText}>{report.subjectDiscussed}</Text></View> : null}
+              {report?.cellType  ? <View style={styles.pill}><Text style={styles.pillText}>{report.cellType}</Text></View>  : null}
+              {report?.language  ? <View style={styles.pill}><Text style={styles.pillText}>{report.language}</Text></View>  : null}
+            </View>
+            {report?.otherSubjectReason ? <Text style={styles.cardTitle}>{report.otherSubjectReason}</Text> : null}
+          </View>
 
-        <View style={[styles.card, { flexDirection: 'row', alignItems: 'center', gap: 10 }]}>
-          <Clock size={14} color={colors.bodyGreen} />
-          <Text style={styles.muted}>Filed by Sahan W. on May 14, 9:14 PM</Text>
-        </View>
-      </ScrollView>
+          {present.length > 0 && (
+            <>
+              <View style={styles.sectionHead}><SectionHeader title={`Participants (${present.length})`} /></View>
+              <View style={styles.listCard}>
+                {present.map((m, i) => (
+                  <View key={m.name + i} style={[styles.listRow, i < present.length - 1 && styles.listRowBorder]}>
+                    <Avatar size={30} name={m.name} />
+                    <View style={styles.grow}><Text style={styles.cardTitle}>{m.name}</Text></View>
+                    <Badge tone="success" icon={<Check size={10} color={colors.successDeep} strokeWidth={3} />}>Present</Badge>
+                  </View>
+                ))}
+              </View>
+            </>
+          )}
+
+          {absent.length > 0 && (
+            <>
+              <View style={styles.sectionHead}><SectionHeader title={`Absent (${absent.length})`} /></View>
+              <View style={styles.listCard}>
+                {absent.map((m, i) => (
+                  <View key={m.name + i} style={[styles.listRow, i < absent.length - 1 && styles.listRowBorder]}>
+                    <Avatar size={30} name={m.name} variant="default" />
+                    <View style={styles.grow}><Text style={styles.cardTitle}>{m.name}</Text></View>
+                    <Badge tone="warning" icon={<Clock size={10} color={colors.warning} />}>Absent</Badge>
+                  </View>
+                ))}
+              </View>
+            </>
+          )}
+
+          {report?.additionalInfo ? (
+            <>
+              <View style={styles.sectionHead}><SectionHeader title="Notes" /></View>
+              <View style={styles.card}>
+                <Text style={styles.notes}>{report.additionalInfo}</Text>
+              </View>
+            </>
+          ) : null}
+
+          <View style={[styles.card, { flexDirection: 'row', alignItems: 'center', gap: 10 }]}>
+            <Clock size={14} color={colors.bodyGreen} />
+            <Text style={styles.muted}>Filed on {filedAt}</Text>
+          </View>
+        </ScrollView>
+      )}
     </ScreenContainer>
   );
 }

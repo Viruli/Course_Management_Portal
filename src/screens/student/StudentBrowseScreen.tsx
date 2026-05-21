@@ -59,10 +59,7 @@ export function StudentBrowseScreen({ onCourse }: Props) {
       <AppBar
         title="Browse Courses"
         trailing={
-          <IconBtn onPress={() => toast.info('Advanced filters coming soon.')}>
-            {/* filter icon placeholder */}
-            <Layers size={18} color={colors.primary} />
-          </IconBtn>
+          null
         }
       />
       <View style={styles.filterBar}>

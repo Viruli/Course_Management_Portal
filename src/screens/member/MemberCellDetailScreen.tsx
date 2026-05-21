@@ -1,70 +1,98 @@
-import React from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { ArrowLeft, ShieldCheck } from 'lucide-react-native';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { AppBar } from '../../components/AppBar';
 import { Avatar } from '../../components/Avatar';
 import { IconBtn } from '../../components/IconBtn';
 import { Badge } from '../../components/Badge';
+import { EmptyState } from '../../components/EmptyState';
+import { getCellById, getCellMembers, ApiCellGroup, ApiCellMember } from '../../services/cellGroups';
+import { ApiError } from '../../services/api';
+import { toast } from '../../store/uiStore';
 import type { Colors } from '../../theme/colors';
 import { useColors, useThemedStyles } from '../../theme/useThemedStyles';
 
 interface Props {
-  onBack: () => void;
+  cellId?: string;
+  onBack:  () => void;
 }
 
-const MEMBERS = [
-  { initials: 'RF', name: 'Pastor Roshan F.',       role: 'Cell leader', isLeader: true },
-  { initials: 'TJ', name: 'Tharushi Jayawardena',   role: 'Member' },
-  { initials: 'SK', name: 'Sithuru Kawinda',         role: 'Member' },
-  { initials: 'AN', name: 'Anjali Silva',            role: 'Member' },
-  { initials: 'KB', name: 'Kasun Bandara',           role: 'Member' },
-  { initials: 'RP', name: 'Ruwan Perera (you)',      role: 'Member' },
-  { initials: 'MR', name: 'Maya Rodrigo',            role: 'Member · joined May 2', isNew: true },
-];
-
-export function MemberCellDetailScreen({ onBack }: Props) {
+export function MemberCellDetailScreen({ cellId, onBack }: Props) {
   const colors = useColors();
   const styles = useThemedStyles(createStyles);
+
+  const [cell,    setCell]    = useState<ApiCellGroup | null>(null);
+  const [members, setMembers] = useState<ApiCellMember[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (!cellId) { setLoading(false); return; }
+    let cancelled = false;
+    Promise.allSettled([getCellById(cellId), getCellMembers(cellId)]).then(([cellRes, membersRes]) => {
+      if (cancelled) return;
+      if (cellRes.status === 'fulfilled')    setCell(cellRes.value.data);
+      if (membersRes.status === 'fulfilled') setMembers(membersRes.value.data.items);
+      if (cellRes.status === 'rejected') {
+        const err = cellRes.reason;
+        if (err instanceof ApiError && err.code === 'CELL_NOT_FOUND') {
+          toast.error('Cell not found.'); onBack();
+        } else {
+          toast.error('Failed to load cell details.');
+        }
+      }
+      setLoading(false);
+    });
+    return () => { cancelled = true; };
+  }, [cellId]);
 
   return (
     <ScreenContainer edges={['top']} bg={colors.pageBg}>
       <AppBar
-        title="Care Cell — Mt Lavinia"
-        subtitle="Care · 12 members"
+        title={cell?.name ?? 'Cell'}
+        subtitle={cell ? `${cell.type} · ${cell.memberCount} members` : ''}
         leading={<IconBtn onPress={onBack}><ArrowLeft size={20} color={colors.primary} /></IconBtn>}
       />
 
-      <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
-        {/* Cover */}
-        <View style={styles.cover}>
-          <Text style={styles.coverText}>Care Cell</Text>
-        </View>
+      {loading ? (
+        <ActivityIndicator color={colors.primary} style={{ marginTop: 40 }} />
+      ) : (
+        <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
+          <View style={styles.cover}>
+            <Text style={styles.coverText}>{cell?.type ?? 'Cell'}</Text>
+          </View>
 
-        {/* Members list */}
-        <Text style={styles.sectionLabel}>Members ({MEMBERS.length})</Text>
-        <View style={styles.card}>
-          {MEMBERS.map((m, i) => (
-            <View
-              key={m.initials + i}
-              style={[styles.row, i < MEMBERS.length - 1 && styles.rowBorder]}
-            >
-              <Avatar size={40} name={m.name} variant={m.isLeader ? 'dark' : 'default'} />
-              <View style={styles.grow}>
-                <Text style={styles.memberName}>{m.name}</Text>
-                <Text style={styles.memberRole}>{m.role}</Text>
-              </View>
-              {m.isLeader && (
-                <View style={styles.leaderBadge}>
-                  <ShieldCheck size={11} color={colors.primary} />
-                  <Text style={styles.leaderBadgeText}>Leader</Text>
-                </View>
-              )}
-              {m.isNew && <Badge tone="success">New</Badge>}
+          <Text style={styles.sectionLabel}>Members ({members.length})</Text>
+          {members.length === 0 ? (
+            <EmptyState icon="Users" title="No members yet" body="Members will appear here once they've been added." />
+          ) : (
+            <View style={styles.card}>
+              {members.map((m, i) => {
+                const name = m.displayName;
+                return (
+                  <View
+                    key={m.uid}
+                    style={[styles.row, i < members.length - 1 && styles.rowBorder]}
+                  >
+                    <Avatar size={40} name={name} variant="default" />
+                    <View style={styles.grow}>
+                      <Text style={styles.memberName}>{name}</Text>
+                      <Text style={styles.memberRole}>Member</Text>
+                    </View>
+                    {false && (
+                      <View style={styles.leaderBadge}>
+                        <ShieldCheck size={11} color={colors.primary} />
+                        <Text style={styles.leaderBadgeText}>Leader</Text>
+                      </View>
+                    )}
+                    {null /* isNew not returned by this endpoint */}
+                  </View>
+                );
+              })}
             </View>
-          ))}
-        </View>
-      </ScrollView>
+          )}
+        </ScrollView>
+      )}
     </ScreenContainer>
   );
 }

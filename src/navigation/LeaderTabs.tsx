@@ -115,21 +115,36 @@ export function LeaderTabs() {
       <Stack.Screen name="LeaderMain" component={LeaderMain} />
 
       <Stack.Screen name="CellDetail">
-        {({ navigation, route }) => (
-          <LeaderCellDetailScreen
-            cellId={(route.params as any)?.cellId ?? 'mc1'}
-            onBack={() => navigation.goBack()}
-            onEdit={() => navigation.navigate('EditCell')}
-            onAddMembers={() => navigation.navigate('AddMembers')}
-            onFillReport={() => navigation.navigate('ReportForm')}
-            onOpenReport={() => navigation.navigate('ReportView')}
-          />
-        )}
+        {({ navigation, route }) => {
+          const params  = (route.params as any) ?? {};
+          const cellId  = params.cellId as string | undefined;
+          const readOnly = params.readOnly === true;
+          return (
+            <LeaderCellDetailScreen
+              cellId={cellId ?? ''}
+              readOnly={readOnly}
+              onBack={() => navigation.goBack()}
+              onEdit={() => navigation.navigate('EditCell', { cellId })}
+              onAddMembers={() => navigation.navigate('AddMembers', { cellId })}
+              onFillReport={() => navigation.navigate('ReportForm', { cellId })}
+              onOpenReport={(reportId) => navigation.navigate('ReportView', { cellId, reportId })}
+            />
+          );
+        }}
       </Stack.Screen>
 
       <Stack.Screen name="CellViewOnly">
-        {({ navigation }) => (
-          <LeaderCellViewOnlyScreen onBack={() => navigation.goBack()} />
+        {({ navigation, route }) => (
+          // G12 oversight: reuse CellDetail in read-only mode
+          <LeaderCellDetailScreen
+            cellId={(route.params as any)?.cellId ?? ''}
+            readOnly
+            onBack={() => navigation.goBack()}
+            onEdit={() => {}}
+            onAddMembers={() => {}}
+            onFillReport={() => {}}
+            onOpenReport={(reportId) => navigation.navigate('ReportView', { cellId: (route.params as any)?.cellId, reportId })}
+          />
         )}
       </Stack.Screen>
 
@@ -138,17 +153,15 @@ export function LeaderTabs() {
           <LeaderCreateCellScreen
             onBack={() => navigation.goBack()}
             onAddMembers={() => navigation.navigate('AddMembers')}
-            onCreate={() => {
-              toast.success('Cell created.');
-              navigation.popToTop();
-            }}
+            onCreate={() => navigation.goBack()}
           />
         )}
       </Stack.Screen>
 
       <Stack.Screen name="EditCell">
-        {({ navigation }) => (
+        {({ navigation, route }) => (
           <LeaderEditCellScreen
+            cellId={(route.params as any)?.cellId}
             onBack={() => navigation.goBack()}
             onSave={() => {
               toast.success('Cell saved.');
@@ -159,8 +172,9 @@ export function LeaderTabs() {
       </Stack.Screen>
 
       <Stack.Screen name="AddMembers">
-        {({ navigation }) => (
+        {({ navigation, route }) => (
           <LeaderAddMembersScreen
+            cellId={(route.params as any)?.cellId}
             onBack={() => navigation.goBack()}
             onDone={() => {
               toast.success('Members added.');
@@ -171,20 +185,22 @@ export function LeaderTabs() {
       </Stack.Screen>
 
       <Stack.Screen name="ReportForm">
-        {({ navigation }) => (
+        {({ navigation, route }) => (
           <LeaderReportFormScreen
+            cellId={(route.params as any)?.cellId}
             onBack={() => navigation.goBack()}
-            onSubmit={() => {
-              toast.success('Report submitted.');
-              navigation.goBack();
-            }}
+            onSubmit={() => navigation.goBack()}
           />
         )}
       </Stack.Screen>
 
       <Stack.Screen name="ReportView">
-        {({ navigation }) => (
-          <LeaderReportViewScreen onBack={() => navigation.goBack()} />
+        {({ navigation, route }) => (
+          <LeaderReportViewScreen
+            cellId={(route.params as any)?.cellId}
+            reportId={(route.params as any)?.reportId}
+            onBack={() => navigation.goBack()}
+          />
         )}
       </Stack.Screen>
 

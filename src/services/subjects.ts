@@ -30,14 +30,13 @@ export interface ApiLesson {
   semesterId:      string;
   title:           string;
   description:     string;
-  youtubeVideoId:  string | null;     // canonical per v2.3.0 §9.5
-  attachmentIds?:  string[];          // v2.3.0 §9.5 — IDs of subject attachments
+  youtubeVideoId:  string | null;   // v2.3 canonical field
+  url?:            string;          // v1 compat — full YouTube URL
+  attachmentIds?:  string[];
   order:           number;
   deletedAt:       string | null;
   createdAt:       string;
   updatedAt:       string;
-  /** @deprecated Pre-v2.3.0 field name. Kept defensively for legacy responses. */
-  url?:            string;
 }
 
 // ─── Subject CRUD ────────────────────────────────────────────────────────────
