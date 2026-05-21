@@ -131,15 +131,10 @@ export function UserDetailScreen({ route, navigation }: Props) {
   const handlePromoteCellRole = async (role: 'g12' | 'leader') => {
     setPromotingCellRole(role);
     try {
-      const result = await patchUserRoles(uid, { add: [role] });
-      // The API returns the additive roles[] array. Prefer the most senior
-      // role in the response for the local single-role chip; falls back to
-      // the role we just added.
-      const updatedRoles = result.data.roles ?? [];
-      const displayRole = updatedRoles.length > 0
-        ? updatedRoles[updatedRoles.length - 1]
-        : role;
-      setApiUser((prev) => prev ? { ...prev, role: displayRole } : prev);
+      await patchUserRoles(uid, { add: [role] });
+      // Backend returns 204 with no body — use the role we just promoted to
+      // directly rather than reading from the null response.
+      setApiUser((prev) => prev ? { ...prev, role } : prev);
       const label = role === 'g12' ? 'G12 Leader' : 'Leader';
       toast.success(`${apiUser?.firstName ?? user?.name ?? 'User'} promoted to ${label}.`);
     } catch (err) {
