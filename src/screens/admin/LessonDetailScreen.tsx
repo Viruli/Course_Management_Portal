@@ -15,9 +15,13 @@ import type { ApiLesson } from '../../services/subjects';
 interface Props {
   route: {
     params: {
-      semesterTitle: string;
-      subjectTitle:  string;
-      lesson:        ApiLesson;
+      semesterTitle:   string;
+      subjectTitle:    string;
+      // Falls back here when the lesson has no `url` of its own — keeps the
+      // legacy course-builder flow working where the video was attached at
+      // the Subject level instead of the Lesson level.
+      subjectVideoId?: string | null;
+      lesson:          ApiLesson;
     };
   };
   navigation: any;
@@ -42,12 +46,26 @@ function extractYoutubeId(url: string): string | null {
 export function LessonDetailScreen({ route, navigation }: Props) {
   const colors = useColors();
   const styles = useThemedStyles(createStyles);
-  const { semesterTitle, subjectTitle, lesson } = route.params;
+  const { semesterTitle, subjectTitle, subjectVideoId, lesson } = route.params;
 
-  const ytId = useMemo(() => extractYoutubeId(lesson.url ?? ''), [lesson.url]);
+  // Spec §9.5: lesson video lives in `youtubeVideoId` (raw 11-char ID).
+  // Falls back to the deprecated `url` field for any legacy data the backend
+  // hasn't yet migrated. Then falls back to the parent subject's video so the
+  // older builder flow (URL entered at subject level) still renders.
+  const lessonVideoRef = (lesson.youtubeVideoId ?? lesson.url ?? '').trim();
+  const ytId = useMemo(
+    () => extractYoutubeId(lessonVideoRef) ?? extractYoutubeId(subjectVideoId ?? ''),
+    [lessonVideoRef, subjectVideoId],
+  );
+  const hasVideo = !!(lessonVideoRef || ytId);
 
   const openVideo = () => {
-    if (lesson.url) Linking.openURL(lesson.url);
+    if (ytId) {
+      Linking.openURL(`https://www.youtube.com/watch?v=${ytId}`);
+    } else if (lessonVideoRef) {
+      // Non-YouTube URL — open the raw value
+      Linking.openURL(lessonVideoRef);
+    }
   };
 
   return (
@@ -67,7 +85,7 @@ export function LessonDetailScreen({ route, navigation }: Props) {
         </View>
 
         {/* Video */}
-        {lesson.url ? (
+        {hasVideo ? (
           <View style={styles.section}>
             <Text style={styles.sectionLabel}>Video</Text>
             {ytId ? (
@@ -89,7 +107,7 @@ export function LessonDetailScreen({ route, navigation }: Props) {
               // Non-YouTube URL — show as a pressable link
               <Pressable style={styles.linkCard} onPress={openVideo}>
                 <TvMinimalPlay size={20} color={colors.error} />
-                <Text style={styles.linkUrl} numberOfLines={2}>{lesson.url}</Text>
+                <Text style={styles.linkUrl} numberOfLines={2}>{lessonVideoRef}</Text>
               </Pressable>
             )}
           </View>

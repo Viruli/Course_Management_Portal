@@ -1,12 +1,17 @@
 import { create } from 'zustand';
 import {
+  ApiAdminRoleRequest,
+  listRoleRequests,
+  approveRoleRequest,
+  rejectRoleRequest,
+} from '../services/roleRequests';
+import {
   ApiRegistration,
   BulkApproveResult,
-  listRegistrations,
-  approveRegistration as apiApproveReg,
-  rejectRegistration as apiRejectReg,
   bulkApproveRegistrations as apiBulkApprove,
 } from '../services/registrations';
+import { getUserById } from '../services/userManagement';
+import { getCourseById } from '../services/courses';
 import {
   ApiAdminEnrollment,
   listAdminEnrollments,
@@ -51,17 +56,66 @@ export const useApprovalsStore = create<State>((set, get) => ({
   fetchRegistrations: async (status, q) => {
     set({ loadingRegistrations: true });
     try {
-      const result = await listRegistrations({ status, q, limit: 50 });
+      // V2: student role requests live at GET /role-requests (§5.3)
+      const result = await listRoleRequests({ status, search: q, limit: 50 });
+      const raw    = result.data as any;
+      const items: ApiAdminRoleRequest[] = Array.isArray(raw)
+        ? raw
+        : (raw?.items ?? []);
+
+      // Extract name/email from whatever the backend embeds (many field names seen)
+      function extractUserInfo(r: any): { firstName: string; lastName: string; email: string } {
+        const nested   = r.user ?? r.requester ?? r.member ?? {};
+        const fullName = r.requesterName ?? r.userName ?? nested.name ?? '';
+        return {
+          firstName: r.firstName ?? nested.firstName ?? nested.first_name ?? fullName.split(' ')[0] ?? '',
+          lastName:  r.lastName  ?? nested.lastName  ?? nested.last_name  ?? fullName.split(' ').slice(1).join(' ') ?? '',
+          email:     r.email     ?? nested.email     ?? r.requesterEmail  ?? r.userEmail ?? '',
+        };
+      }
+
+      // First pass — build from embedded data
+      let mapped: ApiRegistration[] = items.map((r) => {
+        const { firstName, lastName, email } = extractUserInfo(r as any);
+        return {
+          id:          r.id,
+          studentUid:  r.requesterUid,
+          firstName,
+          lastName,
+          email,
+          state:       r.status as any,
+          submittedAt: r.createdAt,
+        };
+      });
+
+      // Second pass — for items still missing name/email, fetch GET /users/:uid
+      const missing = mapped.filter((m) => !m.firstName && !m.email);
+      if (missing.length > 0) {
+        const userResults = await Promise.allSettled(
+          missing.map((m) => getUserById(m.studentUid)),
+        );
+        userResults.forEach((res, i) => {
+          if (res.status !== 'fulfilled') return;
+          const u   = res.value.data;
+          const idx = mapped.findIndex((m) => m.id === missing[i].id);
+          if (idx === -1) return;
+          mapped = mapped.map((m, j) =>
+            j === idx
+              ? { ...m, firstName: u.firstName, lastName: u.lastName, email: u.email }
+              : m,
+          );
+        });
+      }
+
       set((s) => ({
         registrationsByStatus: {
           ...s.registrationsByStatus,
-          [status]: result.data.items,
+          [status]: mapped,
         },
-        // Keep registrations alias pointing to the currently active status
-        registrations: status === 'pending' ? result.data.items : s.registrations,
+        registrations: status === 'pending' ? mapped : s.registrations,
       }));
     } catch {
-      toast.error('Failed to load registrations. Please try again.');
+      toast.error('Failed to load student requests. Please try again.');
     } finally {
       set({ loadingRegistrations: false });
     }
@@ -69,8 +123,7 @@ export const useApprovalsStore = create<State>((set, get) => ({
 
   approveRegistration: async (id) => {
     try {
-      await apiApproveReg(id);
-      // Remove from pending bucket
+      await approveRoleRequest(id);
       set((s) => ({
         registrationsByStatus: {
           ...s.registrationsByStatus,
@@ -80,7 +133,7 @@ export const useApprovalsStore = create<State>((set, get) => ({
       }));
     } catch (err: any) {
       if (err?.code === 'INVALID_STATE') {
-        toast.error('This registration has already been processed.');
+        toast.error('This request has already been processed.');
         get().fetchRegistrations('pending');
       } else {
         throw err;
@@ -90,7 +143,7 @@ export const useApprovalsStore = create<State>((set, get) => ({
 
   rejectRegistration: async (id, reason) => {
     try {
-      await apiRejectReg(id, reason);
+      await rejectRoleRequest(id, reason);
       set((s) => ({
         registrationsByStatus: {
           ...s.registrationsByStatus,
@@ -100,7 +153,7 @@ export const useApprovalsStore = create<State>((set, get) => ({
       }));
     } catch (err: any) {
       if (err?.code === 'INVALID_STATE') {
-        toast.error('This registration has already been processed.');
+        toast.error('This request has already been processed.');
         get().fetchRegistrations('pending');
       } else {
         throw err;
@@ -142,49 +195,90 @@ export const useApprovalsStore = create<State>((set, get) => ({
 
   // ─── Enrollments ──────────────────────────────────────────────────────────
 
-  enrolments: [
-    {
-      id: 'mock-enr-1', studentUid: 'mock-uid-1', courseId: 'mock-crs-1',
-      state: 'pending' as const, reason: null, approvedAt: null, rejectedAt: null, withdrawnAt: null,
-      createdAt: '2026-05-17T08:30:00Z', updatedAt: '2026-05-17T08:30:00Z',
-      studentName: 'Anjali Silva', studentEmail: 'anjali.silva@tccr.lk',
-      courseTitle: 'New Believer Foundation', batchName: 'June 2026 Batch',
-      submittedAt: '2026-05-17T08:30:00Z',
-    },
-    {
-      id: 'mock-enr-2', studentUid: 'mock-uid-2', courseId: 'mock-crs-2',
-      state: 'pending' as const, reason: null, approvedAt: null, rejectedAt: null, withdrawnAt: null,
-      createdAt: '2026-05-16T14:10:00Z', updatedAt: '2026-05-16T14:10:00Z',
-      studentName: 'Pradeep De Silva', studentEmail: 'pradeep@tccr.lk',
-      courseTitle: 'Discipleship Track — Level 1', batchName: 'May 2026 Batch',
-      submittedAt: '2026-05-16T14:10:00Z',
-    },
-    {
-      id: 'mock-enr-3', studentUid: 'mock-uid-3', courseId: 'mock-crs-1',
-      state: 'approved' as const, reason: null, approvedAt: '2026-05-15T10:00:00Z', rejectedAt: null, withdrawnAt: null,
-      createdAt: '2026-05-14T09:00:00Z', updatedAt: '2026-05-15T10:00:00Z',
-      studentName: 'Kavindi Bandara', studentEmail: 'kavindi@tccr.lk',
-      courseTitle: 'New Believer Foundation', batchName: 'June 2026 Batch',
-      submittedAt: '2026-05-14T09:00:00Z',
-    },
-    {
-      id: 'mock-enr-4', studentUid: 'mock-uid-4', courseId: 'mock-crs-3',
-      state: 'rejected' as const, reason: 'Prerequisites not yet completed.', approvedAt: null, rejectedAt: '2026-05-13T11:30:00Z', withdrawnAt: null,
-      createdAt: '2026-05-12T07:45:00Z', updatedAt: '2026-05-13T11:30:00Z',
-      studentName: 'Ruwan Perera', studentEmail: 'ruwan@tccr.lk',
-      courseTitle: 'Leadership Formation', batchName: 'July 2026 Batch',
-      submittedAt: '2026-05-12T07:45:00Z',
-    },
-  ],
+  enrolments:        [],   // populated from GET /enrollments (V2 §11.4)
   loadingEnrolments: false,
 
   fetchEnrollments: async (_status) => {
-    // NOTE: Backend returns 500 when status filter is passed via query param.
-    // Fetching without filter and filtering client-side by e.state field instead.
     set({ loadingEnrolments: true });
     try {
-      const result = await listAdminEnrollments({ limit: 50 });
-      set({ enrolments: result.data.items });
+      // Fetch all three status buckets in parallel — a single unfiltered call
+      // may omit pending items on some backends (default filter behaviour).
+      const [pendingRes, approvedRes, rejectedRes] = await Promise.allSettled([
+        listAdminEnrollments({ limit: 50, status: 'pending'  }),
+        listAdminEnrollments({ limit: 50, status: 'approved' }),
+        listAdminEnrollments({ limit: 50, status: 'rejected' }),
+      ]);
+
+      function extract(res: PromiseSettledResult<any>, fallbackState: string): ApiAdminEnrollment[] {
+        if (res.status !== 'fulfilled') return [];
+        const raw = res.value.data as any;
+        const arr: any[] = Array.isArray(raw) ? raw : (raw?.items ?? raw?.enrollments ?? []);
+        return arr.map((e: any) => ({
+          ...e,
+          studentUid: e.studentUid ?? e.userUid ?? '',
+          state:      (e.state ?? e.status ?? fallbackState).toLowerCase(),
+        }));
+      }
+
+      let items: ApiAdminEnrollment[] = [
+        ...extract(pendingRes,  'pending'),
+        ...extract(approvedRes, 'approved'),
+        ...extract(rejectedRes, 'rejected'),
+      ];
+
+      // Deduplicate by id (in case backend returned an item in multiple buckets)
+      const seen = new Set<string>();
+      items = items.filter((e) => {
+        if (seen.has(e.id)) return false;
+        seen.add(e.id);
+        return true;
+      });
+
+      // For items missing studentName/email, batch-fetch from GET /users/:uid
+      const missing = items.filter((e) => !e.studentName && !e.studentEmail && e.studentUid);
+      if (missing.length > 0) {
+        const userResults = await Promise.allSettled(
+          missing.map((e) => getUserById(e.studentUid)),
+        );
+        userResults.forEach((res, i) => {
+          if (res.status !== 'fulfilled') return;
+          const u   = res.value.data;
+          const idx = items.findIndex((e) => e.id === missing[i].id);
+          if (idx !== -1) {
+            items[idx] = {
+              ...items[idx],
+              studentName:  `${u.firstName} ${u.lastName}`.trim(),
+              studentEmail: u.email,
+            };
+          }
+        });
+      }
+
+      // Third pass — fetch course titles for items missing courseTitle
+      const missingCourse = items.filter(
+        (e) => !e.courseTitle && !e.courseName && e.courseId,
+      );
+      if (missingCourse.length > 0) {
+        // Deduplicate courseIds so we don't call the same course twice
+        const uniqueCourseIds = [...new Set(missingCourse.map((e) => e.courseId))];
+        const courseResults   = await Promise.allSettled(
+          uniqueCourseIds.map((id) => getCourseById(id)),
+        );
+        const courseMap: Record<string, string> = {};
+        courseResults.forEach((res, i) => {
+          if (res.status === 'fulfilled') {
+            const c = res.value.data as any;
+            courseMap[uniqueCourseIds[i]] = c.title ?? c.name ?? '';
+          }
+        });
+        items = items.map((e) =>
+          courseMap[e.courseId]
+            ? { ...e, courseTitle: courseMap[e.courseId] }
+            : e,
+        );
+      }
+
+      set({ enrolments: items });
     } catch {
       toast.error('Failed to load enrolments. Please try again.');
     } finally {

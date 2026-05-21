@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { ArrowLeft, Check, AlertCircle } from 'lucide-react-native';
+import { AppleLogo, GoogleLogo } from '../../components/BrandLogos';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { Button } from '../../components/Button';
 import { Input } from '../../components/Input';
@@ -155,12 +156,20 @@ export function SignUpScreen({ onSubmit, onSwitchToSignIn, onBack }: Props) {
             <View style={styles.dividerLine} />
           </View>
 
-          <View style={styles.socialRow}>
-            <Pressable style={styles.socialBtn} onPress={() => toast.info('Apple sign-in requires an updated app build.')}>
-              <Text style={styles.socialBtnText}>🍎  Apple</Text>
+          <View style={styles.socialStack}>
+            <Pressable
+              style={styles.socialBtn}
+              onPress={() => toast.info('Apple sign-in requires an updated app build.')}
+            >
+              <AppleLogo size={18} color={colors.primary} />
+              <Text style={styles.socialBtnText}>Continue with Apple</Text>
             </Pressable>
-            <Pressable style={styles.socialBtn} onPress={() => toast.info('Google sign-in requires an updated app build.')}>
-              <Text style={styles.socialBtnText}>G  Google</Text>
+            <Pressable
+              style={styles.socialBtn}
+              onPress={() => toast.info('Google sign-in requires an updated app build.')}
+            >
+              <GoogleLogo size={18} />
+              <Text style={styles.socialBtnText}>Continue with Google</Text>
             </Pressable>
           </View>
 
@@ -197,9 +206,10 @@ const createStyles = (colors: Colors) => StyleSheet.create({
   dividerRow:    { flexDirection: 'row', alignItems: 'center', gap: 10 },
   dividerLine:   { flex: 1, height: 1, backgroundColor: colors.stroke },
   dividerText:   { fontSize: 11, color: colors.bodyGreen, textTransform: 'uppercase', letterSpacing: 0.6 },
-  socialRow:     { flexDirection: 'row', gap: 10 },
+  socialStack:   { gap: 10 },
   socialBtn: {
-    flex: 1, paddingVertical: 13, borderRadius: 14,
+    flexDirection: 'row', gap: 10,
+    paddingVertical: 13, paddingHorizontal: 16, borderRadius: 14,
     borderColor: colors.stroke, borderWidth: 1,
     backgroundColor: colors.surface,
     alignItems: 'center', justifyContent: 'center',

@@ -7,8 +7,8 @@ import { MemberHomeScreen } from '../screens/member/MemberHomeScreen';
 import { MemberCellsScreen } from '../screens/member/MemberCellsScreen';
 import { MemberCellDetailScreen } from '../screens/member/MemberCellDetailScreen';
 import { MemberBibleScreen } from '../screens/member/MemberBibleScreen';
-import { MemberRequestPendingScreen } from '../screens/member/MemberRequestPendingScreen';
 import { MemberProfileScreen } from '../screens/member/MemberProfileScreen';
+import { RoleRequestScreen } from '../screens/student/RoleRequestScreen';
 import { NotificationsScreen } from '../screens/student/NotificationsScreen';
 import { EditProfileScreen } from '../screens/shared/EditProfileScreen';
 import { useNotificationsStore } from '../store/notificationsStore';
@@ -70,7 +70,7 @@ function MemberMain({ navigation }: any) {
         )}
         {tab === 'bible' && (
           <MemberBibleScreen
-            onRequestStudent={() => navigation.navigate('RequestPending')}
+            onRequestStudent={() => navigation.navigate('RoleRequest')}
           />
         )}
         {tab === 'profile' && (
@@ -97,9 +97,12 @@ export function MemberTabs() {
           />
         )}
       </Stack.Screen>
-      <Stack.Screen name="RequestPending">
+      <Stack.Screen name="RoleRequest">
         {({ navigation }) => (
-          <MemberRequestPendingScreen onBack={() => navigation.goBack()} />
+          <RoleRequestScreen
+            onBack={() => navigation.goBack()}
+            onApproved={() => navigation.goBack()}
+          />
         )}
       </Stack.Screen>
       <Stack.Screen name="Notifications">

@@ -11,10 +11,11 @@ import { IconBtn } from '../../components/IconBtn';
 import { Button } from '../../components/Button';
 import { Badge } from '../../components/Badge';
 import {
-  listCourseBatches, enrollInCourse, ApiCourseBatch,
+  listOpenBatches, enrollInCourse, ApiCourseBatch,
 } from '../../services/studentEnrollments';
 import { ApiError } from '../../services/api';
 import { toast } from '../../store/uiStore';
+import { DebugPanel } from '../../components/DebugPanel';
 import type { Colors } from '../../theme/colors';
 import { useColors, useThemedStyles } from '../../theme/useThemedStyles';
 
@@ -28,27 +29,6 @@ interface Props {
   navigation: any;
 }
 
-// Mock batches covering all three states so every case can be tested.
-const MOCK_BATCHES: ApiCourseBatch[] = [
-  {
-    id: 'b1', courseId: '', name: 'March 2026 Batch',
-    intakeStart: '2026-03-01', intakeEnd: '2026-04-30',
-    startDate: '2026-03-05', endDate: '2026-08-27',
-    state: 'closed', createdAt: '', updatedAt: '',
-  },
-  {
-    id: 'b2', courseId: '', name: 'June 2026 Batch',
-    intakeStart: '2026-05-01', intakeEnd: '2026-06-15',
-    startDate: '2026-06-04', endDate: '2026-11-30',
-    state: 'open', createdAt: '', updatedAt: '',
-  },
-  {
-    id: 'b3', courseId: '', name: 'July 2026 Batch',
-    intakeStart: '2026-07-01', intakeEnd: '2026-07-31',
-    startDate: '2026-07-07', endDate: '2026-12-31',
-    state: 'open', createdAt: '', updatedAt: '',
-  },
-];
 
 function fmtDate(iso: string): string {
   if (!iso) return '—';
@@ -60,14 +40,20 @@ function fmtDate(iso: string): string {
 type BatchStatus = 'active' | 'upcoming' | 'closed';
 
 function getBatchStatus(batch: ApiCourseBatch): BatchStatus {
-  if (batch.state !== 'open') return 'closed';
-  const now   = new Date();
-  const start = new Date(batch.intakeStart);
-  const end   = new Date(batch.intakeEnd);
-  // Allow the full end day
-  end.setHours(23, 59, 59, 999);
-  if (now < start) return 'upcoming';
-  if (now > end)   return 'closed';
+  const state = ((batch as any).state ?? (batch as any).status ?? '').toLowerCase();
+  // If backend explicitly marks as non-open, treat as closed/upcoming
+  if (state && state !== 'open') return 'closed';
+
+  // Check intake window dates (only if both fields are present)
+  if (batch.intakeStart && batch.intakeEnd) {
+    const now   = new Date();
+    const start = new Date(batch.intakeStart);
+    const end   = new Date(batch.intakeEnd);
+    end.setHours(23, 59, 59, 999);
+    if (now < start) return 'upcoming';
+    if (now > end)   return 'closed';
+  }
+
   return 'active';
 }
 
@@ -84,12 +70,14 @@ export function BatchSelectScreen({ route, navigation }: Props) {
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
-    listCourseBatches(courseId)
-      .then((r) => { if (!cancelled) setBatches(r.data); })
-      .catch(() => {
-        // API unavailable — fall back to mock data
-        if (!cancelled) setBatches(MOCK_BATCHES.map((b) => ({ ...b, courseId })));
+    listOpenBatches(courseId)
+      .then((r) => {
+        if (!cancelled) {
+          const raw = r.data as any;
+          setBatches(Array.isArray(raw) ? raw : (raw?.items ?? []));
+        }
       })
+      .catch(() => { if (!cancelled) setBatches([]); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, [courseId]);
@@ -220,6 +208,7 @@ export function BatchSelectScreen({ route, navigation }: Props) {
             })}
           </>
         )}
+        <DebugPanel tags={['batches.list', 'enrollment.enroll']} title="Batch & enroll debug" />
       </ScrollView>
 
       {/* Sticky footer — only rendered when there are batches */}

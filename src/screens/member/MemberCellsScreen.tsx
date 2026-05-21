@@ -26,7 +26,12 @@ export function MemberCellsScreen({ onCellDetail }: Props) {
   useEffect(() => {
     let cancelled = false;
     listMyCells().then((r) => {
-      if (!cancelled) { setCells(r.data.items); setLoading(false); }
+      if (!cancelled) {
+        const raw = r.data as any;
+        const items: ApiCellGroup[] = Array.isArray(raw) ? raw : (raw?.items ?? raw?.cells ?? []);
+        setCells(items);
+        setLoading(false);
+      }
     }).catch(() => {
       if (!cancelled) { setLoading(false); toast.error('Failed to load your cell.'); }
     });

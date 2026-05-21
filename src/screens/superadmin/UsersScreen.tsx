@@ -1,11 +1,13 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
 import {
   ChevronRight, ShieldCheck, Shield, GraduationCap,
-  CircleSlash, Clock, Check,
+  CircleSlash, Clock, Check, UserPlus,
 } from 'lucide-react-native';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { AppBar } from '../../components/AppBar';
+import { IconBtn } from '../../components/IconBtn';
 import { Avatar } from '../../components/Avatar';
 import { SearchField } from '../../components/SearchField';
 import { Pill } from '../../components/Pill';
@@ -48,28 +50,33 @@ export function UsersScreen({ navigation }: Props) {
   const [filter,  setFilter]  = useState<FilterId>('all');
   const [q,       setQ]       = useState('');
 
-  useEffect(() => {
-    let cancelled = false;
-    const load = async () => {
-      setLoading(true);
-      try {
-        const result = await listUsers({ role: filterToRole(filter) });
-        if (!cancelled) setUsers(result.data.items);
-      } catch (err) {
-        if (!cancelled) {
-          if (err instanceof ApiError && (err.code === 'NETWORK_ERROR' || err.code === 'TIMEOUT')) {
-            toast.error("Couldn't reach the server. Check your connection.");
-          } else {
-            toast.error('Failed to load users.');
+  // Refetch on focus AND on filter change. Bottom-tab screens stay mounted,
+  // so plain useEffect would miss user state changes (suspend/reactivate/role
+  // changes) made via UserDetailScreen or AdminAddLeaderScreen.
+  useFocusEffect(
+    useCallback(() => {
+      let cancelled = false;
+      const load = async () => {
+        setLoading(true);
+        try {
+          const result = await listUsers({ role: filterToRole(filter) });
+          if (!cancelled) setUsers(result.data.items);
+        } catch (err) {
+          if (!cancelled) {
+            if (err instanceof ApiError && (err.code === 'NETWORK_ERROR' || err.code === 'TIMEOUT')) {
+              toast.error("Couldn't reach the server. Check your connection.");
+            } else {
+              toast.error('Failed to load users.');
+            }
           }
+        } finally {
+          if (!cancelled) setLoading(false);
         }
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    };
-    load();
-    return () => { cancelled = true; };
-  }, [filter]);
+      };
+      load();
+      return () => { cancelled = true; };
+    }, [filter]),
+  );
 
   const list = useMemo(() => {
     const ql = q.trim().toLowerCase();
@@ -84,7 +91,15 @@ export function UsersScreen({ navigation }: Props) {
 
   return (
     <ScreenContainer edges={['top']} bg={colors.pageBg}>
-      <AppBar title="Users" subtitle={`${users.length} total · ${pending} pending`} />
+      <AppBar
+        title="Users"
+        subtitle={`${users.length} total · ${pending} pending`}
+        trailing={
+          <IconBtn onPress={() => navigation.navigate('AddNewMember')}>
+            <UserPlus size={18} color={colors.primary} />
+          </IconBtn>
+        }
+      />
       <View style={styles.searchBar}>
         <SearchField value={q} onChange={setQ} placeholder="Search by name or email…" />
         <ScrollView

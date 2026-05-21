@@ -17,12 +17,13 @@ import { Button } from '../../components/Button';
 import { Badge } from '../../components/Badge';
 import { Eyebrow } from '../../components/Eyebrow';
 import { Progress } from '../../components/Progress';
+import { DebugPanel } from '../../components/DebugPanel';
 import type { Colors } from '../../theme/colors';
 import { useColors, useThemedStyles } from '../../theme/useThemedStyles';
 import { useUsersStore } from '../../store/usersStore';
 import { useAppStore } from '../../store/appStore';
 import { toast } from '../../store/uiStore';
-import { getUserById, suspendUser, reactivateUser, ApiUserDetail } from '../../services/userManagement';
+import { getUserById, suspendUser, reactivateUser, patchUserRoles, ApiUserDetail } from '../../services/userManagement';
 import { promoteToAdmin } from '../../services/admins';
 import { ApiError } from '../../services/api';
 import type { AppRole } from '../../data/types';
@@ -62,6 +63,9 @@ export function UserDetailScreen({ route, navigation }: Props) {
   const [reactivating, setReactivating] = useState(false);
   const [promoting,         setPromoting]         = useState(false);
   const [showPromoteModal,  setShowPromoteModal]  = useState(false);
+  // Tracks an in-flight cell-role promotion (G12 / Leader) so each button
+  // gets its own loading state without blocking the other.
+  const [promotingCellRole, setPromotingCellRole] = useState<'g12' | 'leader' | null>(null);
 
   const currentRole = useAppStore((s) => s.role);
 
@@ -83,8 +87,19 @@ export function UserDetailScreen({ route, navigation }: Props) {
       user && suspend(uid);  // keep mock store in sync
       toast.success(`${apiUser?.firstName ?? user?.name ?? 'User'} suspended.`);
     } catch (err) {
-      if (err instanceof ApiError && err.code === 'ALREADY_SUSPENDED') {
-        toast.error('This account is already suspended.');
+      if (err instanceof ApiError) {
+        if (err.code === 'ALREADY_SUSPENDED') {
+          toast.error('This account is already suspended.');
+        } else if (err.code === 'VALIDATION_ERROR' && err.details) {
+          // Surface the field-level details so the next regression is debuggable
+          // straight from the toast instead of the generic "Request validation failed".
+          const fields = Object.entries(err.details)
+            .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : v}`)
+            .join(' · ');
+          toast.error(`Suspend rejected — ${fields || err.message}`);
+        } else {
+          toast.error(err.message || 'Could not suspend. Please try again.');
+        }
       } else {
         toast.error('Could not suspend. Please try again.');
       }
@@ -108,6 +123,57 @@ export function UserDetailScreen({ route, navigation }: Props) {
       }
     } finally {
       setReactivating(false);
+    }
+  };
+
+  // Promote to a cell-role (g12 / leader) via PATCH /users/:uid/roles {add:[role]}.
+  // Spec: .claude/_specs/008-admin-roles-and-batches.md §A.2.
+  // Captures the response so the local `apiUser` reflects the canonical roles
+  // list from the backend; falls back to the chosen role if the response is empty.
+  const handlePromoteCellRole = async (role: 'g12' | 'leader') => {
+    setPromotingCellRole(role);
+    try {
+      const result = await patchUserRoles(uid, { add: [role] });
+      // The API returns the additive roles[] array. Prefer the most senior
+      // role in the response for the local single-role chip; falls back to
+      // the role we just added.
+      const updatedRoles = result.data.roles ?? [];
+      const displayRole = updatedRoles.length > 0
+        ? updatedRoles[updatedRoles.length - 1]
+        : role;
+      setApiUser((prev) => prev ? { ...prev, role: displayRole } : prev);
+      user && changeRole(user.uid, role as AppRole);
+      const label = role === 'g12' ? 'G12 Leader' : 'Leader';
+      toast.success(`${apiUser?.firstName ?? user?.name ?? 'User'} promoted to ${label}.`);
+    } catch (err) {
+      if (err instanceof ApiError) {
+        if (err.code === 'FORBIDDEN') {
+          toast.error('Not allowed to assign that role.');
+        } else if (err.code === 'USER_NOT_FOUND') {
+          // Spec §A.2: toast and pop back.
+          toast.error('User not found.');
+          navigation.goBack();
+          return;
+        } else if (err.code === 'LAST_SUPER_ADMIN') {
+          // Spec §A.2: defensive guard, not reachable from this UI.
+          toast.error('Cannot leave the platform without a super admin.');
+        } else if (err.code === 'VALIDATION_ERROR' && err.details) {
+          // Surface field-level details (e.g. "add: must be array") so the next
+          // regression is debuggable straight from the toast.
+          const fields = Object.entries(err.details)
+            .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : v}`)
+            .join(' · ');
+          toast.error(`Promotion rejected — ${fields || err.message}`);
+        } else if (err.code === 'NETWORK_ERROR') {
+          toast.error("Couldn't reach the server. Check your connection.");
+        } else {
+          toast.error(err.message);
+        }
+      } else {
+        toast.error('Could not promote. Please try again.');
+      }
+    } finally {
+      setPromotingCellRole(null);
     }
   };
 
@@ -299,6 +365,32 @@ export function UserDetailScreen({ route, navigation }: Props) {
         {canManageAccount ? (
           <View style={styles.card}>
             <Text style={styles.sectionLabel}>Account</Text>
+
+            {/* Cell-role promotions — only meaningful when the user is below the
+                target role. `canManageAccount` already excludes 'super', so we
+                only need to check the other roles that would make a promotion
+                a no-op or a demotion. */}
+            {appRole !== 'leader' && appRole !== 'g12' && appRole !== 'admin' && (
+              <Button
+                variant="secondary" full size="lg"
+                leftIcon={<Flag size={16} color={colors.primary} />}
+                disabled={promotingCellRole !== null}
+                onPress={() => handlePromoteCellRole('leader')}
+              >
+                {promotingCellRole === 'leader' ? 'Promoting…' : 'Promote to Leader'}
+              </Button>
+            )}
+            {appRole !== 'g12' && appRole !== 'admin' && (
+              <Button
+                variant="secondary" full size="lg"
+                leftIcon={<Star size={16} color={colors.primary} />}
+                disabled={promotingCellRole !== null}
+                onPress={() => handlePromoteCellRole('g12')}
+              >
+                {promotingCellRole === 'g12' ? 'Promoting…' : 'Promote to G12 Leader'}
+              </Button>
+            )}
+
             {(apiUser?.status === 'approved' || user?.status === 'active') && (
               <Button
                 variant="secondary" full size="lg"
@@ -342,6 +434,12 @@ export function UserDetailScreen({ route, navigation }: Props) {
             </Text>
           </View>
         )}
+
+        <DebugPanel
+          tags={['users.getById', 'users.patchRoles', 'users.suspend', 'users.reactivate']}
+          title="User actions debug"
+          max={5}
+        />
       </ScrollView>
 
       {/* Promote to admin confirmation modal */}

@@ -11,6 +11,7 @@ import { AdminsScreen } from '../screens/superadmin/AdminsScreen';
 import { CreateAdminScreen } from '../screens/superadmin/CreateAdminScreen';
 import { UsersScreen } from '../screens/superadmin/UsersScreen';
 import { UserDetailScreen } from '../screens/superadmin/UserDetailScreen';
+import { AddNewMemberScreen } from '../screens/admin/AddNewMemberScreen';
 import { CoursesScreen } from '../screens/admin/CoursesScreen';
 import { CourseBuilderScreen } from '../screens/admin/CourseBuilderScreen';
 import { SubjectDetailScreen } from '../screens/admin/SubjectDetailScreen';
@@ -134,6 +135,11 @@ export function SuperAdminTabs() {
     <Stack.Navigator screenOptions={{ headerShown: false, animation: 'slide_from_right' }}>
       <Stack.Screen name="SuperMain" component={SuperMain} />
       <Stack.Screen name="UserDetail" component={UserDetailScreen as any} />
+      <Stack.Screen name="AddNewMember">
+        {({ navigation }) => (
+          <AddNewMemberScreen onBack={() => navigation.goBack()} />
+        )}
+      </Stack.Screen>
       <Stack.Screen name="Admins" component={AdminsScreen as any} />
       <Stack.Screen name="CreateAdmin" component={CreateAdminScreen as any} />
       <Stack.Screen name="CourseView">
