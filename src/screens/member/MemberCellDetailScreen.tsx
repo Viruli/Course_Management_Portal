@@ -30,8 +30,10 @@ function isUid(str: string): boolean {
   return str.length >= 20 && !/\s/.test(str);
 }
 
-function resolveName(displayName: string | undefined, uid: string): string {
-  if (!displayName || isUid(displayName)) return `Member ${uid.slice(0, 6)}…`;
+function resolveName(displayName: string | undefined, uid: string | undefined): string {
+  if (!displayName || (displayName && isUid(displayName))) {
+    return uid ? `Member ${uid.slice(0, 6)}…` : 'Member';
+  }
   return displayName;
 }
 
@@ -128,9 +130,9 @@ export function MemberCellDetailScreen({ cellId, onBack }: Props) {
           ) : (
             <View style={styles.card}>
               {members.map((m, i) => {
-                const name      = resolveName(m.displayName, m.uid);
-                const isLeader  = cell?.leaderUid === m.uid;
-                const isMe      = myUid && myUid === m.uid;
+                const name      = resolveName(m.displayName, m.uid ?? undefined);
+                const isLeader  = !!m.uid && cell?.leaderUid === m.uid;
+                const isMe      = !!myUid && !!m.uid && myUid === m.uid;
                 return (
                   <View
                     key={m.uid}
