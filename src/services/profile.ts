@@ -11,7 +11,7 @@ export interface UpdateProfilePayload {
   lastName?:           string;
   preferredLanguage?:  string;   // "si" | "ta" | "en"
   profilePhotoUrl?:    string | null;
-  phone?:              string | null;
+  phoneNumber?:        string | null;  // DB field name used by backend
 }
 
 // §3.2

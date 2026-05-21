@@ -36,7 +36,7 @@ export function ProfileScreen({ onTabChange, onBell, onEditProfile, onRoleReques
     ? `${apiProfile.firstName} ${apiProfile.lastName}`.trim()
     : fullName(mockProfile);
   const displayEmail    = apiProfile?.email    ?? mockProfile.email;
-  const displayPhone    = apiProfile?.phone    ?? mockProfile.phone ?? null;
+  const displayPhone    = apiProfile?.phoneNumber ?? apiProfile?.phone ?? mockProfile.phone ?? null;
   const displayPhotoUri = apiProfile?.profilePhotoUrl ?? mockProfile.photoUri;
   const unread = useNotificationsStore((s) => s.byAudience.student.filter((n) => !n.read).length);
   const [signingOut,     setSigningOut]     = useState(false);

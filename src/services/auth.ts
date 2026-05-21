@@ -31,7 +31,8 @@ export interface ApiUserProfile {
   lastName:         string;
   preferredLanguage?: string;
   providers?:       string[];
-  phone?:           string | null;
+  phone?:           string | null;   // legacy — some responses still use this
+  phoneNumber?:     string | null;   // canonical DB field name
   profilePhotoUrl:  string | null;
   notificationPreferences?: { email: boolean; push: boolean };
   createdAt:        string;

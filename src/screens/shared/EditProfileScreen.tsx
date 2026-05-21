@@ -57,7 +57,7 @@ export function EditProfileScreen({ role, onBack }: Props) {
   // Seed from real API profile when available; fall back to mock
   const [firstName,          setFirstName]          = useState(apiProfile?.firstName ?? mockProfile.firstName);
   const [lastName,           setLastName]           = useState(apiProfile?.lastName  ?? mockProfile.lastName);
-  const [phone,              setPhone]              = useState(apiProfile?.phone ?? mockProfile.phone ?? '');
+  const [phone,              setPhone]              = useState(apiProfile?.phoneNumber ?? apiProfile?.phone ?? mockProfile.phone ?? '');
   const [preferredLanguage,  setPreferredLanguage]  = useState<LangCode>((storePreferredLanguage as LangCode) ?? 'en');
   const [notifEmail,         setNotifEmail]         = useState(storeNotifPrefs.email);
   const [notifPush,          setNotifPush]          = useState(storeNotifPrefs.push);
@@ -156,13 +156,15 @@ export function EditProfileScreen({ role, onBack }: Props) {
         const result = await updateMyProfile({
           firstName:         firstName.trim() || apiProfile.firstName,
           lastName:          lastName.trim()  || apiProfile.lastName,
-          phone:             phoneValue,
+          phoneNumber:       phoneValue,
           preferredLanguage: preferredLanguage,
         });
-        // Merge: if the backend response omits `phone`, fall back to what we saved
+        // Merge: backend may return phoneNumber or phone — normalise both
+        const savedPhone = result.data.phoneNumber ?? result.data.phone ?? phoneValue;
         setProfile({
           ...result.data,
-          phone: result.data.phone !== undefined ? result.data.phone : phoneValue,
+          phone:       savedPhone,
+          phoneNumber: savedPhone,
         });
       } else {
         // Mock update when real auth not yet wired

@@ -68,7 +68,7 @@ export function LeaderCellDetailScreen({
       firstName: apiProfile.firstName,
       lastName:  apiProfile.lastName,
       email:     apiProfile.email,
-      phone:     apiProfile.phone ?? null,
+      phone:     apiProfile.phoneNumber ?? apiProfile.phone ?? null,
       photoUrl:  apiProfile.profilePhotoUrl ?? null,
       role:      'leader',
     });
@@ -130,7 +130,7 @@ export function LeaderCellDetailScreen({
               firstName: currentUser.firstName,
               lastName:  currentUser.lastName,
               email:     currentUser.email,
-              phone:     currentUser.phone ?? null,
+              phone:     currentUser.phoneNumber ?? currentUser.phone ?? null,
               photoUrl:  currentUser.profilePhotoUrl ?? null,
               role,
             });
@@ -288,7 +288,7 @@ export function LeaderCellDetailScreen({
                       : (m.displayName?.trim() || 'Unknown');
 
                     const photoUri  = detail?.profilePhotoUrl ?? cached?.photoUrl ?? undefined;
-                    const phone     = detail?.phone  ?? cached?.phone  ?? null;
+                    const phone     = detail?.phoneNumber ?? detail?.phone ?? cached?.phone ?? null;
                     const role      = detail?.role   ?? cached?.role   ?? null;
                     const isLeader  = cell?.leaderUid === m.uid;
                     const keyProp   = (m.uid?.length > 0) ? m.uid : `member-idx-${i}`;
