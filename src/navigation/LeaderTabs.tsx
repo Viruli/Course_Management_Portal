@@ -152,8 +152,10 @@ export function LeaderTabs() {
         {({ navigation }) => (
           <LeaderCreateCellScreen
             onBack={() => navigation.goBack()}
-            onAddMembers={() => navigation.navigate('AddMembers')}
-            onCreate={() => navigation.goBack()}
+            onCreate={(cellId) => {
+              // After cell is created, navigate to AddMembers with the real cellId
+              navigation.replace('AddMembers', { cellId });
+            }}
           />
         )}
       </Stack.Screen>
@@ -172,16 +174,24 @@ export function LeaderTabs() {
       </Stack.Screen>
 
       <Stack.Screen name="AddMembers">
-        {({ navigation, route }) => (
-          <LeaderAddMembersScreen
-            cellId={(route.params as any)?.cellId}
-            onBack={() => navigation.goBack()}
-            onDone={() => {
-              toast.success('Members added.');
-              navigation.goBack();
-            }}
-          />
-        )}
+        {({ navigation, route }) => {
+          const cellId = (route.params as any)?.cellId as string ?? '';
+          return (
+            <LeaderAddMembersScreen
+              cellId={cellId}
+              onBack={() => navigation.goBack()}
+              onDone={() => {
+                // After adding members, navigate to the cell detail if we have the ID,
+                // otherwise pop back to the cells list
+                if (cellId) {
+                  navigation.replace('CellDetail', { cellId });
+                } else {
+                  navigation.goBack();
+                }
+              }}
+            />
+          );
+        }}
       </Stack.Screen>
 
       <Stack.Screen name="ReportForm">

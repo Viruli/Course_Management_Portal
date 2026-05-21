@@ -7,6 +7,7 @@ export interface ApiUser {
   status:          'pending_approval' | 'approved' | 'rejected' | 'suspended';
   firstName:       string;
   lastName:        string;
+  phone?:          string | null;
   enrolledCourses: number;
   createdAt:       string;
 }
@@ -21,6 +22,7 @@ export interface ApiUserEnrollment {
 
 export interface ApiUserDetail extends ApiUser {
   profilePhotoUrl: string | null;
+  phone?:          string | null;
   enrollments:     ApiUserEnrollment[];
 }
 
