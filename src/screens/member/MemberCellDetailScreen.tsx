@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { ArrowLeft, MapPin, ShieldCheck, Users } from 'lucide-react-native';
+import { DebugPanel } from '../../components/DebugPanel';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { AppBar } from '../../components/AppBar';
 import { Avatar } from '../../components/Avatar';
@@ -43,12 +44,20 @@ export function MemberCellDetailScreen({ cellId, onBack }: Props) {
   const [members,    setMembers]    = useState<ApiCellMember[]>([]);
   const [infoMap,    setInfoMap]    = useState<Record<string, MemberInfo>>({});
   const [loading,    setLoading]    = useState(true);
+  const [debugLines, setDebugLines] = useState<string[]>([]);
 
   useEffect(() => {
     if (!cellId) { setLoading(false); return; }
     let cancelled = false;
 
+    const log = (msg: string) => {
+      console.log('[CellDetail]', msg);
+      setDebugLines((prev) => [...prev.slice(-30), msg]);
+    };
+
     const load = async () => {
+      log(`Loading cellId=${cellId}`);
+
       // 1. Fetch cell + members list in parallel
       const [cellRes, membersRes] = await Promise.allSettled([
         getCellById(cellId),
@@ -63,8 +72,10 @@ export function MemberCellDetailScreen({ cellId, onBack }: Props) {
       if (cellRes.status === 'fulfilled') {
         loadedCell = cellRes.value.data;
         setCell(loadedCell);
+        log(`Cell OK: leaderUid=${loadedCell.leaderUid} leaderName=${loadedCell.leaderName}`);
       } else {
         const err = (cellRes as any).reason;
+        log(`Cell FAIL: ${err?.code} ${err?.message}`);
         if (err instanceof ApiError && err.code === 'CELL_NOT_FOUND') {
           toast.error('Cell not found.'); onBack(); return;
         }
@@ -74,6 +85,9 @@ export function MemberCellDetailScreen({ cellId, onBack }: Props) {
       if (membersRes.status === 'fulfilled') {
         loadedMembers = membersRes.value.data.items;
         setMembers(loadedMembers);
+        log(`Members (${loadedMembers.length}): ${JSON.stringify(loadedMembers.slice(0, 3))}`);
+      } else {
+        log(`Members FAIL: ${(membersRes as any).reason?.message}`);
       }
 
       // 2. Build name map: cache → API → displayName fallback
@@ -86,26 +100,23 @@ export function MemberCellDetailScreen({ cellId, onBack }: Props) {
           name:     `${me.firstName} ${me.lastName}`.trim() || me.email,
           photoUrl: me.profilePhotoUrl,
         };
+        log(`Self seeded: uid=${me.uid} name=${map[me.uid].name}`);
       }
 
       // Seed leader name from cell fields
       if (loadedCell?.leaderUid && loadedCell.leaderName) {
-        map[loadedCell.leaderUid] = {
-          name:     loadedCell.leaderName,
-          photoUrl: null,
-        };
+        map[loadedCell.leaderUid] = { name: loadedCell.leaderName, photoUrl: null };
+        log(`Leader seeded: ${loadedCell.leaderName}`);
       }
       if (loadedCell?.g12LeaderUid && loadedCell.g12LeaderName) {
-        map[loadedCell.g12LeaderUid] = {
-          name:     loadedCell.g12LeaderName,
-          photoUrl: null,
-        };
+        map[loadedCell.g12LeaderUid] = { name: loadedCell.g12LeaderName, photoUrl: null };
+        log(`G12 seeded: ${loadedCell.g12LeaderName}`);
       }
 
-      // Seed from memberCacheStore (populated during add-members flow)
+      // Seed from memberCacheStore
       const uidsToFetch: string[] = [];
       for (const m of loadedMembers) {
-        if (!m.uid) continue;
+        if (!m.uid) { log(`Member with no uid: ${JSON.stringify(m)}`); continue; }
         if (map[m.uid]) continue;
         const cached = cacheGet(m.uid);
         if (cached) {
@@ -113,14 +124,16 @@ export function MemberCellDetailScreen({ cellId, onBack }: Props) {
             name:     `${cached.firstName} ${cached.lastName}`.trim() || cached.email,
             photoUrl: cached.photoUrl ?? null,
           };
+          log(`Cache hit: ${m.uid} → ${map[m.uid].name}`);
         } else {
           uidsToFetch.push(m.uid);
         }
       }
 
+      log(`Need API fetch for ${uidsToFetch.length} uids`);
       setInfoMap({ ...map });
 
-      // 3. Fetch remaining members via GET /users/:uid (may 403 for some roles — silently ignore)
+      // 3. Fetch remaining via GET /users/:uid
       if (uidsToFetch.length > 0) {
         const results = await Promise.allSettled(
           uidsToFetch.map((uid) => getUserById(uid).then((r) => ({ uid, data: r.data })))
@@ -128,17 +141,16 @@ export function MemberCellDetailScreen({ cellId, onBack }: Props) {
 
         if (cancelled) return;
 
-        const newEntries: MemberInfo[] = [];
         const updatedMap = { ...map };
 
-        for (const r of results) {
+        for (let i = 0; i < results.length; i++) {
+          const r   = results[i];
+          const uid = uidsToFetch[i];
           if (r.status === 'fulfilled') {
-            const { uid, data } = r.value;
+            const { data } = r.value;
             const name = `${data.firstName ?? ''} ${data.lastName ?? ''}`.trim() || data.email;
             updatedMap[uid] = { name, photoUrl: (data as any).profilePhotoUrl ?? null };
-
-            newEntries.push({ name, photoUrl: (data as any).profilePhotoUrl ?? null });
-            // Put into cache so next time no API call needed
+            log(`API OK: ${uid} → firstName=${data.firstName} lastName=${data.lastName} → "${name}"`);
             cachePut([{
               uid,
               firstName: data.firstName ?? '',
@@ -148,6 +160,9 @@ export function MemberCellDetailScreen({ cellId, onBack }: Props) {
               photoUrl:  (data as any).profilePhotoUrl ?? null,
               role:      data.role,
             }]);
+          } else {
+            const err = (r as any).reason;
+            log(`API FAIL: ${uid} → ${err?.status} ${err?.code} ${err?.message}`);
           }
         }
 
@@ -225,6 +240,18 @@ export function MemberCellDetailScreen({ cellId, onBack }: Props) {
                 <ShieldCheck size={12} color={colors.primary} />
                 <Text style={styles.leaderBadgeText}>Leader</Text>
               </View>
+            </View>
+          )}
+
+          {/* Debug card */}
+          {debugLines.length > 0 && (
+            <View style={{ backgroundColor: '#0d1117', borderRadius: 10, padding: 10, gap: 2 }}>
+              <Text style={{ color: '#BCE955', fontSize: 10, fontWeight: '700', marginBottom: 4 }}>
+                DEBUG — Cell Members
+              </Text>
+              {debugLines.map((l, i) => (
+                <Text key={i} style={{ color: '#adbac7', fontSize: 9, fontFamily: 'monospace' }}>{l}</Text>
+              ))}
             </View>
           )}
 
