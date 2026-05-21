@@ -87,14 +87,14 @@ export async function getCellMembers(
   cellId: string,
 ): Promise<ApiResult<CellMembersResult>> {
   const result = await getCellById(cellId);
-  const members = result.data.members ?? [];
+  const raw: any[] = (result.data.members as any) ?? [];
+  // Backend returns plain UID strings instead of { uid, displayName } objects
+  const members: ApiCellMember[] = raw.map((m) =>
+    typeof m === 'string' ? { uid: m, displayName: '' } : m
+  );
   return {
     ...result,
-    data: {
-      items:      members,
-      nextCursor: null,
-      total:      members.length,
-    },
+    data: { items: members, nextCursor: null, total: members.length },
   };
 }
 

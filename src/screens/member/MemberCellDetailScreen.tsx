@@ -113,8 +113,26 @@ export function MemberCellDetailScreen({ cellId, onBack }: Props) {
         log(`G12 seeded: ${loadedCell.g12LeaderName}`);
       }
 
-      // Seed from memberCacheStore
+      // Collect all UIDs that need a name — members + leader (if leaderName missing)
       const uidsToFetch: string[] = [];
+
+      // Add leader UID if leaderName is not embedded
+      if (loadedCell?.leaderUid && !loadedCell.leaderName) {
+        if (!map[loadedCell.leaderUid]) {
+          const cached = cacheGet(loadedCell.leaderUid);
+          if (cached) {
+            map[loadedCell.leaderUid] = {
+              name:     `${cached.firstName} ${cached.lastName}`.trim() || cached.email,
+              photoUrl: cached.photoUrl ?? null,
+            };
+            log(`Leader cache hit: ${map[loadedCell.leaderUid].name}`);
+          } else {
+            uidsToFetch.push(loadedCell.leaderUid);
+          }
+        }
+      }
+
+      // Seed from memberCacheStore for regular members
       for (const m of loadedMembers) {
         if (!m.uid) { log(`Member with no uid: ${JSON.stringify(m)}`); continue; }
         if (map[m.uid]) continue;
@@ -222,26 +240,28 @@ export function MemberCellDetailScreen({ cellId, onBack }: Props) {
           </View>
 
           {/* Leader card */}
-          {(cell?.leaderName || cell?.leaderUid) && (
-            <View style={styles.leaderCard}>
-              <View style={styles.leaderLeft}>
-                <Avatar
-                  size={40}
-                  name={cell.leaderName ?? 'Leader'}
-                  variant="dark"
-                  photoUri={cell.leaderUid ? (infoMap[cell.leaderUid]?.photoUrl ?? undefined) : undefined}
-                />
-                <View>
-                  <Text style={styles.leaderName}>{cell.leaderName ?? 'Cell Leader'}</Text>
-                  <Text style={styles.leaderRoleLbl}>Cell Leader</Text>
+          {cell?.leaderUid && (() => {
+            const resolvedLeaderName =
+              cell.leaderName ||
+              (cell.leaderUid && infoMap[cell.leaderUid]?.name) ||
+              'Cell Leader';
+            const leaderPhoto = cell.leaderUid ? (infoMap[cell.leaderUid]?.photoUrl ?? undefined) : undefined;
+            return (
+              <View style={styles.leaderCard}>
+                <View style={styles.leaderLeft}>
+                  <Avatar size={40} name={resolvedLeaderName} variant="dark" photoUri={leaderPhoto} />
+                  <View>
+                    <Text style={styles.leaderName}>{resolvedLeaderName}</Text>
+                    <Text style={styles.leaderRoleLbl}>Cell Leader</Text>
+                  </View>
+                </View>
+                <View style={styles.leaderBadge}>
+                  <ShieldCheck size={12} color={colors.primary} />
+                  <Text style={styles.leaderBadgeText}>Leader</Text>
                 </View>
               </View>
-              <View style={styles.leaderBadge}>
-                <ShieldCheck size={12} color={colors.primary} />
-                <Text style={styles.leaderBadgeText}>Leader</Text>
-              </View>
-            </View>
-          )}
+            );
+          })()}
 
           {/* Debug card */}
           {debugLines.length > 0 && (
