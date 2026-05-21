@@ -12,6 +12,7 @@ import {
   FileText,
   Plus,
   Star,
+  UserPlus,
   Users,
 } from 'lucide-react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -28,6 +29,7 @@ interface Props {
   onBell: () => void;
   onProfile: () => void;
   onCreateCell: () => void;
+  onAddLeader: () => void;
   onOpenHistory: () => void;
   onOpenCells: () => void;
 }
@@ -57,7 +59,7 @@ const LEADERBOARD = [
 ];
 
 export function LeaderDashboardScreen({
-  isG12, onBell, onProfile, onCreateCell, onOpenHistory, onOpenCells,
+  isG12, onBell, onProfile, onCreateCell, onAddLeader, onOpenHistory, onOpenCells,
 }: Props) {
   const colors = useColors();
   const styles = useThemedStyles(createStyles);
@@ -72,7 +74,7 @@ export function LeaderDashboardScreen({
           <View style={styles.heroGlow} pointerEvents="none" />
           <View style={styles.titleBar}>
             <View>
-              <Text style={styles.brand}>Welcome Leader</Text>
+              <Text style={styles.brand}>{isG12 ? 'G12' : 'Leader'}</Text>
               <Text style={styles.heroSub}>
                 {isG12 ? 'May 2026 · 2 cells, 6 leaders under you' : 'May 2026 · Care Cell, Mt Lavinia'}
               </Text>
@@ -113,13 +115,24 @@ export function LeaderDashboardScreen({
 
         {/* Quick actions */}
         <View style={styles.body}>
-          <Pressable style={[styles.qaTile, styles.qaPrimary]} onPress={onCreateCell}>
-            <View style={styles.qaIcoLime}><Plus size={18} color={colors.brand} strokeWidth={2.5} /></View>
-            <View style={styles.grow}>
-              <Text style={styles.qaTitlePrimary}>Create cell</Text>
-              <Text style={styles.qaSubPrimary}>Start a new group</Text>
-            </View>
-          </Pressable>
+          <View style={[styles.qaRow, !isG12 && { flexDirection: 'column' }]}>
+            <Pressable style={[styles.qaTile, styles.qaPrimary, isG12 && { flex: 1 }]} onPress={onCreateCell}>
+              <View style={styles.qaIcoLime}><Plus size={18} color={colors.brand} strokeWidth={2.5} /></View>
+              <View style={styles.grow}>
+                <Text style={styles.qaTitlePrimary}>Create cell</Text>
+                <Text style={styles.qaSubPrimary}>Start a new group</Text>
+              </View>
+            </Pressable>
+            {isG12 && (
+              <Pressable style={[styles.qaTile, styles.qaSecondary, { flex: 1 }]} onPress={onAddLeader}>
+                <View style={styles.qaIcoLime}><UserPlus size={18} color={colors.brand} /></View>
+                <View style={styles.grow}>
+                  <Text style={styles.qaTitleSec}>Add leader</Text>
+                  <Text style={styles.qaSubSec}>Promote or invite</Text>
+                </View>
+              </Pressable>
+            )}
+          </View>
 
           {/* G12 — Cells under you */}
           {isG12 && (
@@ -206,7 +219,7 @@ export function LeaderDashboardScreen({
           {isG12 && (
             <>
               <View style={styles.sectionHead}>
-                <SectionHeader title="Leader leaderboard" />
+                <SectionHeader title="Leader leaderboard" actionLabel="Add leader" onAction={onAddLeader} />
               </View>
               <View style={styles.listCard}>
                 {LEADERBOARD.map((u, i) => (
@@ -243,7 +256,7 @@ export function LeaderDashboardScreen({
               </View>
               <ChevronRight size={16} color={colors.bodyGreen} />
             </Pressable>
-            <View style={styles.listRow}>
+            <View style={[styles.listRow, isG12 && styles.listRowBorder]}>
               <View style={[styles.icoTile, { backgroundColor: colors.warningBg }]}>
                 <AlertCircle size={16} color={colors.warning} />
               </View>
@@ -253,6 +266,18 @@ export function LeaderDashboardScreen({
               </View>
               <ChevronRight size={16} color={colors.bodyGreen} />
             </View>
+            {isG12 && (
+              <Pressable style={styles.listRow} onPress={onAddLeader}>
+                <View style={[styles.icoTile, { backgroundColor: 'rgba(188,233,85,0.20)' }]}>
+                  <Users size={16} color={colors.primary} />
+                </View>
+                <View style={styles.grow}>
+                  <Text style={styles.cardTitle}>Maya R. ready for promotion</Text>
+                  <Text style={styles.cardSub}>3 cells of mentorship completed</Text>
+                </View>
+                <ChevronRight size={16} color={colors.bodyGreen} />
+              </Pressable>
+            )}
           </View>
         </View>
       </ScrollView>

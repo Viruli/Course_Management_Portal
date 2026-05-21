@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
 import {
-  ArrowLeft,
   BarChart3,
   CheckCircle2,
   ChevronRight,
@@ -48,11 +47,6 @@ const COVER_PALETTE: Record<string, { bg: string; fg: string }> = {
 const CELL_COLORS = ['mint', 'sand', 'sky', 'rose', 'purple', 'lime'];
 function cellColor(index: number) { return CELL_COLORS[index % CELL_COLORS.length]; }
 
-// Newest first. createdAt is ISO 8601 so lexical compare matches chronological order.
-function sortByNewest(cells: ApiCellGroup[]): ApiCellGroup[] {
-  return [...cells].sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''));
-}
-
 const TREND_PATH      = 'M0 60 L40 55 L80 50 L120 40 L160 45 L200 35 L240 30 L280 25';
 const TREND_FILL_PATH = 'M0 60 L40 55 L80 50 L120 40 L160 45 L200 35 L240 30 L280 25 L280 80 L0 80 Z';
 const TREND_POINTS: Array<[number, number]> = [
@@ -81,15 +75,13 @@ export function LeaderCellsScreen({
       if (cancelled) return;
       if (mineResult.status === 'fulfilled' && mineResult.value) {
         const raw = mineResult.value.data as any;
-        const list: ApiCellGroup[] = Array.isArray(raw) ? raw : (raw?.items ?? raw?.cells ?? []);
-        setMyCells(sortByNewest(list));
+        setMyCells(Array.isArray(raw) ? raw : (raw?.items ?? raw?.cells ?? []));
       } else if (mineResult.status === 'rejected') {
         toast.error('Failed to load cells.');
       }
       if (oversightResult.status === 'fulfilled' && oversightResult.value) {
         const raw = oversightResult.value.data as any;
-        const list: ApiCellGroup[] = Array.isArray(raw) ? raw : (raw?.items ?? raw?.cells ?? []);
-        setOtherCells(sortByNewest(list));
+        setOtherCells(Array.isArray(raw) ? raw : (raw?.items ?? raw?.cells ?? []));
       }
       setLoading(false);
     };
@@ -101,12 +93,9 @@ export function LeaderCellsScreen({
     <View style={{ flex: 1, backgroundColor: colors.pageBg }}>
       <SafeAreaView edges={['top']} style={{ backgroundColor: colors.surface }}>
         <View style={styles.appBar}>
-          <IconBtn onPress={onOpenDashboard}>
-            <ArrowLeft size={20} color={colors.primary} />
-          </IconBtn>
           <View style={{ flex: 1 }}>
             <Text style={styles.appBarTitle}>Cell Groups</Text>
-            <Text style={styles.appBarSub}>Leader · {fullName(profile)}</Text>
+            <Text style={styles.appBarSub}>{isG12 ? 'G12 Leader' : 'Leader'} · {fullName(profile)}</Text>
           </View>
           <IconBtn onPress={onOpenDashboard}>
             <BarChart3 size={18} color={colors.primary} />
@@ -116,12 +105,21 @@ export function LeaderCellsScreen({
           <Tabs
             active="cells"
             onChange={(id) => {
-              if (id === 'dash') onOpenDashboard();
+              if (id === 'dash')    onOpenDashboard();
+              if (id === 'leaders') onAddLeader();
             }}
-            items={[
-              { id: 'dash',  label: 'Dashboard' },
-              { id: 'cells', label: 'My cells', count: myCells.length },
-            ]}
+            items={
+              isG12
+                ? [
+                    { id: 'dash',    label: 'Dashboard' },
+                    { id: 'cells',   label: 'My cells',  count: myCells.length },
+                    { id: 'leaders', label: 'Leaders',   count: otherCells.length },
+                  ]
+                : [
+                    { id: 'dash',    label: 'Dashboard' },
+                    { id: 'cells',   label: 'My cells',  count: myCells.length },
+                  ]
+            }
           />
         </View>
       </SafeAreaView>

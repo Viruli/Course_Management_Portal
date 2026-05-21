@@ -77,6 +77,7 @@ function LeaderMain({ navigation }: any) {
             onBell={() => navigation.navigate('Notifications')}
             onProfile={() => setTab('profile')}
             onCreateCell={() => navigation.navigate('CreateCell')}
+            onAddLeader={() => navigation.navigate('AddLeader')}
             onOpenHistory={() => navigation.navigate('CellDetail', { cellId: 'mc1' })}
             onOpenCells={() => setTab('cells')}
           />
