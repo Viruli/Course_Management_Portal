@@ -15,6 +15,7 @@ import { listUsers, ApiUser } from '../../services/userManagement';
 import { addCellMembers } from '../../services/cellGroups';
 import { ApiError } from '../../services/api';
 import { toast } from '../../store/uiStore';
+import { useMemberCache } from '../../store/memberCacheStore';
 import type { Colors } from '../../theme/colors';
 import { useColors, useThemedStyles } from '../../theme/useThemedStyles';
 
@@ -25,14 +26,17 @@ interface Props {
 }
 
 interface SelectedMember {
-  uid:   string;
-  name:  string;
-  email: string;
+  uid:       string;
+  firstName: string;
+  lastName:  string;
+  email:     string;
+  role?:     string;
 }
 
 export function LeaderAddMembersScreen({ cellId, onBack, onDone }: Props) {
-  const colors = useColors();
-  const styles = useThemedStyles(createStyles);
+  const colors    = useColors();
+  const styles    = useThemedStyles(createStyles);
+  const cacheMany = useMemberCache((s) => s.putMany);
 
   const [query,       setQuery]       = useState('');
   const [results,     setResults]     = useState<ApiUser[]>([]);
@@ -87,12 +91,19 @@ export function LeaderAddMembersScreen({ cellId, onBack, onDone }: Props) {
     if (isSelected(user.uid)) return;
     setSelected((prev) => [
       ...prev,
-      { uid: user.uid, name: `${user.firstName} ${user.lastName}`.trim(), email: user.email },
+      {
+        uid:       user.uid,
+        firstName: user.firstName,
+        lastName:  user.lastName,
+        email:     user.email,
+        role:      user.role,
+      },
     ]);
   };
 
   const removeMember = (uid: string) =>
     setSelected((prev) => prev.filter((m) => m.uid !== uid));
+
 
   const handleDone = async () => {
     if (selected.length === 0) { onDone(); return; }
@@ -100,6 +111,18 @@ export function LeaderAddMembersScreen({ cellId, onBack, onDone }: Props) {
     setSaving(true);
     try {
       await addCellMembers(cellId, selected.map((m) => m.uid));
+
+      // Cache member details for display (GET /users/:uid is admin-only)
+      cacheMany(selected.map((m) => ({
+        uid:       m.uid,
+        firstName: m.firstName,
+        lastName:  m.lastName,
+        email:     m.email,
+        phone:     null,
+        photoUrl:  null,
+        role:      m.role,
+      })));
+
       toast.success(`${selected.length} member${selected.length > 1 ? 's' : ''} added to cell.`);
       onDone();
     } catch (err) {
@@ -142,7 +165,7 @@ export function LeaderAddMembersScreen({ cellId, onBack, onDone }: Props) {
         </View>
 
         <Text style={styles.hint}>
-          Only registered TCCR members can be added to a cell.
+          Search registered TCCR members by name or email.
         </Text>
 
         {/* Permission / network error */}
@@ -208,18 +231,21 @@ export function LeaderAddMembersScreen({ cellId, onBack, onDone }: Props) {
             <View style={styles.sectionHead}>
               <SectionHeader title={`Selected (${selected.length})`} />
             </View>
-            {selected.map((m) => (
-              <View key={m.uid} style={styles.selectedRow}>
-                <Avatar size={28} name={m.name} variant="lime" />
-                <View style={styles.grow}>
-                  <Text style={styles.memberName}>{m.name}</Text>
-                  <Text style={styles.muted}>{m.email}</Text>
+            {selected.map((m) => {
+              const fullName = `${m.firstName} ${m.lastName}`.trim();
+              return (
+                <View key={m.uid} style={styles.selectedRow}>
+                  <Avatar size={28} name={fullName} variant="lime" />
+                  <View style={styles.grow}>
+                    <Text style={styles.memberName}>{fullName}</Text>
+                    <Text style={styles.muted}>{m.email}</Text>
+                  </View>
+                  <Pressable onPress={() => removeMember(m.uid)} style={styles.xBtn}>
+                    <X size={13} color={colors.bodyGreen} strokeWidth={2.5} />
+                  </Pressable>
                 </View>
-                <Pressable onPress={() => removeMember(m.uid)} style={styles.xBtn}>
-                  <X size={13} color={colors.bodyGreen} strokeWidth={2.5} />
-                </Pressable>
-              </View>
-            ))}
+              );
+            })}
           </>
         )}
 
