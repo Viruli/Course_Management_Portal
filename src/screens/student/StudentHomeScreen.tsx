@@ -10,7 +10,7 @@ import { SectionHeader } from '../../components/SectionHeader';
 import { listMyEnrollments, enrollmentStatus, ApiEnrollment } from '../../services/studentEnrollments';
 import { getCourseProgress, ApiCourseProgress } from '../../services/progress';
 import { listCourses, ApiCourse } from '../../services/courses';
-import { useProfileStore, fullName } from '../../store/profileStore';
+import { useProfileStore } from '../../store/profileStore';
 import type { Colors } from '../../theme/colors';
 import { useColors, useThemedStyles } from '../../theme/useThemedStyles';
 
@@ -32,12 +32,9 @@ export function StudentHomeScreen({ onContinue, onCourse, onTabChange, onBell }:
   const colors     = useColors();
   const styles     = useThemedStyles(createStyles);
   const apiProfile = useProfileStore((s) => s.apiProfile);
-  const mockProfile = useProfileStore((s) => s.profiles.student);
 
-  const displayName     = apiProfile
-    ? `${apiProfile.firstName} ${apiProfile.lastName}`.trim()
-    : fullName(mockProfile);
-  const displayPhotoUri = apiProfile?.profilePhotoUrl ?? mockProfile.photoUri;
+  const displayName     = `${apiProfile?.firstName ?? ''} ${apiProfile?.lastName ?? ''}`.trim() || 'Student';
+  const displayPhotoUri = apiProfile?.profilePhotoUrl ?? undefined;
 
   const [enrollments,  setEnrollments]  = useState<ApiEnrollment[]>([]);
   const [progressMap,  setProgressMap]  = useState<Record<string, ApiCourseProgress>>({});

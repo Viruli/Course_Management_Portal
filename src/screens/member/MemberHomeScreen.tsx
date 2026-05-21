@@ -1,12 +1,14 @@
-import React from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useState } from 'react';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Bell, BookOpen, Users, ChevronRight, GraduationCap } from 'lucide-react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useFocusEffect } from '@react-navigation/native';
 import { Avatar } from '../../components/Avatar';
 import { IconBtn } from '../../components/IconBtn';
 import { SectionHeader } from '../../components/SectionHeader';
-import { useProfileStore, fullName } from '../../store/profileStore';
+import { useProfileStore } from '../../store/profileStore';
 import { useNotificationsStore } from '../../store/notificationsStore';
+import { listMyCells, ApiCellGroup } from '../../services/cellGroups';
 import type { Colors } from '../../theme/colors';
 import { useColors, useThemedStyles } from '../../theme/useThemedStyles';
 
@@ -17,18 +19,34 @@ interface Props {
   onTabChange: (tab: 'home' | 'cells' | 'bible' | 'profile') => void;
 }
 
-const ANNOUNCEMENTS = [
-  { id: '1', title: 'Sunday service — 10:00 AM', body: 'This week: "The Great Commission" — Pastor Roshan.', when: '2 h ago' },
-  { id: '2', title: 'Cell group leaders meeting', body: 'All leaders are invited to a special meeting this Friday at 7 PM.', when: '1 d ago' },
-];
-
 export function MemberHomeScreen({ onBell, onGoToCells, onGoToBible, onTabChange }: Props) {
-  const colors = useColors();
-  const styles = useThemedStyles(createStyles);
-  const profile = useProfileStore((s) => s.profiles.student);
-  const unread  = useNotificationsStore((s) => s.byAudience.student.filter((n) => !n.read).length);
+  const colors     = useColors();
+  const styles     = useThemedStyles(createStyles);
+  const apiProfile = useProfileStore((s) => s.apiProfile);
+  const unread     = useNotificationsStore((s) => s.byAudience.student.filter((n) => !n.read).length);
 
-  const firstName = profile?.firstName ?? fullName(profile).split(' ')[0] ?? 'there';
+  const [cells,   setCells]   = useState<ApiCellGroup[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const firstName   = apiProfile?.firstName ?? 'there';
+  const displayName = `${apiProfile?.firstName ?? ''} ${apiProfile?.lastName ?? ''}`.trim();
+  const isStudent   = apiProfile?.roles?.includes('student') ?? false;
+
+  useFocusEffect(
+    useCallback(() => {
+      let cancelled = false;
+      listMyCells()
+        .then((res) => {
+          if (cancelled) return;
+          const raw = res.data as any;
+          const items: ApiCellGroup[] = Array.isArray(raw) ? raw : (raw?.items ?? raw?.cells ?? []);
+          setCells(items.filter((c) => c.state !== 'archived'));
+        })
+        .catch(() => { if (!cancelled) setCells([]); })
+        .finally(() => { if (!cancelled) setLoading(false); });
+      return () => { cancelled = true; };
+    }, []),
+  );
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.pageBg }}>
@@ -43,7 +61,12 @@ export function MemberHomeScreen({ onBell, onGoToCells, onGoToBible, onTabChange
                 <Bell size={18} color={colors.white} />
               </IconBtn>
               <Pressable onPress={() => onTabChange('profile')} style={styles.avatarBtn}>
-                <Avatar size={36} name={fullName(profile)} variant="lime" photoUri={profile.photoUri} />
+                <Avatar
+                  size={36}
+                  name={displayName}
+                  variant="lime"
+                  photoUri={apiProfile?.profilePhotoUrl ?? undefined}
+                />
               </Pressable>
             </View>
           </View>
@@ -56,13 +79,15 @@ export function MemberHomeScreen({ onBell, onGoToCells, onGoToBible, onTabChange
           <View style={styles.statsRow}>
             <View style={styles.statTile}>
               <View style={styles.statIco}><Users size={14} color={colors.accent} /></View>
-              <Text style={styles.statVal}>1</Text>
-              <Text style={styles.statLbl}>Cell group</Text>
+              {loading
+                ? <ActivityIndicator size="small" color={colors.accent} style={{ marginVertical: 4 }} />
+                : <Text style={styles.statVal}>{cells.length}</Text>}
+              <Text style={styles.statLbl}>Cell group{cells.length !== 1 ? 's' : ''}</Text>
             </View>
             <View style={styles.statTile}>
               <View style={styles.statIco}><BookOpen size={14} color={colors.accent} /></View>
-              <Text style={styles.statVal}>—</Text>
-              <Text style={styles.statLbl}>Not a student yet</Text>
+              <Text style={styles.statVal}>{isStudent ? '✓' : '—'}</Text>
+              <Text style={styles.statLbl}>{isStudent ? 'Bible School student' : 'Not a student yet'}</Text>
             </View>
           </View>
         </SafeAreaView>
@@ -71,15 +96,19 @@ export function MemberHomeScreen({ onBell, onGoToCells, onGoToBible, onTabChange
         <View style={styles.body}>
           <SectionHeader title="Quick actions" />
           <View style={styles.card}>
-            <Pressable style={styles.listRow} onPress={onGoToBible}>
-              <View style={styles.icoTile}><GraduationCap size={18} color={colors.primary} /></View>
-              <View style={styles.grow}>
-                <Text style={styles.rowTitle}>Become a student</Text>
-                <Text style={styles.rowSub}>Request to join Bible School</Text>
-              </View>
-              <ChevronRight size={18} color={colors.bodyGreen} />
-            </Pressable>
-            <View style={styles.divider} />
+            {!isStudent && (
+              <>
+                <Pressable style={styles.listRow} onPress={onGoToBible}>
+                  <View style={styles.icoTile}><GraduationCap size={18} color={colors.primary} /></View>
+                  <View style={styles.grow}>
+                    <Text style={styles.rowTitle}>Become a student</Text>
+                    <Text style={styles.rowSub}>Request to join Bible School</Text>
+                  </View>
+                  <ChevronRight size={18} color={colors.bodyGreen} />
+                </Pressable>
+                <View style={styles.divider} />
+              </>
+            )}
             <Pressable style={styles.listRow} onPress={onGoToCells}>
               <View style={styles.icoTile}><Users size={18} color={colors.primary} /></View>
               <View style={styles.grow}>
@@ -90,15 +119,24 @@ export function MemberHomeScreen({ onBell, onGoToCells, onGoToBible, onTabChange
             </Pressable>
           </View>
 
-          {/* Announcements */}
-          <SectionHeader title="Announcements" />
-          {ANNOUNCEMENTS.map((a) => (
-            <View key={a.id} style={[styles.card, styles.announcementCard]}>
-              <Text style={styles.announceTitle}>{a.title}</Text>
-              <Text style={styles.announceBody}>{a.body}</Text>
-              <Text style={styles.announceWhen}>{a.when}</Text>
+          {/* My cells */}
+          <SectionHeader title="My cells" />
+          {loading ? (
+            <View style={[styles.card, { alignItems: 'center', paddingVertical: 20 }]}>
+              <ActivityIndicator color={colors.bodyGreen} />
             </View>
-          ))}
+          ) : cells.length === 0 ? (
+            <View style={[styles.card, { padding: 16 }]}>
+              <Text style={styles.emptyText}>You haven't joined any cell groups yet.</Text>
+            </View>
+          ) : (
+            cells.map((c, i, arr) => (
+              <View key={c.id} style={[styles.cellCard, i < arr.length - 1 && { marginBottom: 8 }]}>
+                <Text style={styles.cellName}>{c.name}</Text>
+                <Text style={styles.cellSub}>{c.area} · {c.type} · {c.memberCount ?? 0} members</Text>
+              </View>
+            ))
+          )}
         </View>
       </ScrollView>
     </View>
@@ -144,8 +182,8 @@ const createStyles = (colors: Colors) => StyleSheet.create({
   grow:        { flex: 1 },
   rowTitle:    { fontSize: 14, fontWeight: '700', color: colors.primary },
   rowSub:      { fontSize: 12, color: colors.bodyGreen, marginTop: 2 },
-  announcementCard: { padding: 14 },
-  announceTitle: { fontSize: 14, fontWeight: '700', color: colors.primary },
-  announceBody:  { fontSize: 13, color: colors.bodyGreen, marginTop: 4, lineHeight: 18 },
-  announceWhen:  { fontSize: 11, color: colors.muted, marginTop: 6 },
+  cellCard:    { backgroundColor: colors.surface, borderColor: colors.stroke, borderWidth: 1, borderRadius: 14, padding: 14 },
+  cellName:    { fontSize: 13, fontWeight: '700', color: colors.primary },
+  cellSub:     { fontSize: 11, color: colors.bodyGreen, marginTop: 3, textTransform: 'capitalize' },
+  emptyText:   { fontSize: 13, color: colors.muted, textAlign: 'center' },
 });

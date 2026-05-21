@@ -7,7 +7,7 @@ import { Avatar } from '../../components/Avatar';
 import { IconBtn } from '../../components/IconBtn';
 import { Badge } from '../../components/Badge';
 import { SectionHeader } from '../../components/SectionHeader';
-import { useProfileStore, fullName } from '../../store/profileStore';
+import { useProfileStore } from '../../store/profileStore';
 import { useApprovalsStore } from '../../store/approvalsStore';
 import { useNotificationsStore } from '../../store/notificationsStore';
 import { getAuditLog, ApiAuditEntry } from '../../services/auditLog';
@@ -47,7 +47,7 @@ function formatWhen(iso: string): string {
 export function AdminDashboardScreen({ onTabChange, onBell, onOpenAudit, onOpenProfile }: Props) {
   const colors = useColors();
   const styles = useThemedStyles(createStyles);
-  const profile = useProfileStore((s) => s.profiles.admin);
+  const apiProfile = useProfileStore((s) => s.apiProfile);
   const fetchRegistrations = useApprovalsStore((s) => s.fetchRegistrations);
   const fetchEnrollments   = useApprovalsStore((s) => s.fetchEnrollments);
   const pendingReg = useApprovalsStore((s) => s.registrationsByStatus.pending);
@@ -86,7 +86,12 @@ export function AdminDashboardScreen({ onTabChange, onBell, onOpenAudit, onOpenP
                 <Bell size={18} color={colors.white} />
               </IconBtn>
               <Pressable onPress={onOpenProfile} style={styles.avatarBtn}>
-                <Avatar size={36} name={fullName(profile)} variant="lime" photoUri={profile.photoUri} />
+                <Avatar
+                  size={36}
+                  name={`${apiProfile?.firstName ?? ''} ${apiProfile?.lastName ?? ''}`.trim()}
+                  variant="lime"
+                  photoUri={apiProfile?.profilePhotoUrl ?? undefined}
+                />
               </Pressable>
             </View>
           </View>
