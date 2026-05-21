@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Bug, ChevronDown, ChevronUp, Trash2 } from 'lucide-react-native';
+import { Platform, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import { Bug, ChevronDown, ChevronUp, Share2, Trash2 } from 'lucide-react-native';
 import type { Colors } from '../theme/colors';
 import { useColors, useThemedStyles } from '../theme/useThemedStyles';
 import { useDebugStore, type DebugEntry } from '../store/debugStore';
@@ -40,12 +40,21 @@ export function DebugPanel({ tags, max = 5, title = 'Debug', defaultOpen = true 
     else clear();
   };
 
+  const handleShareAll = async () => {
+    try {
+      await Share.share({ message: formatEntries(entries), title: `${title} entries` });
+    } catch { /* user dismissed */ }
+  };
+
   return (
     <View style={styles.card}>
       <Pressable onPress={() => setOpen((o) => !o)} style={styles.header}>
         <Bug size={14} color={colors.bodyGreen} />
         <Text style={styles.headerText}>{title} ({entries.length})</Text>
         <View style={{ flex: 1 }} />
+        <Pressable onPress={handleShareAll} hitSlop={6} style={styles.iconBtn}>
+          <Share2 size={13} color={colors.bodyGreen} />
+        </Pressable>
         <Pressable onPress={handleClear} hitSlop={6} style={styles.iconBtn}>
           <Trash2 size={13} color={colors.bodyGreen} />
         </Pressable>
@@ -84,6 +93,38 @@ export function DebugPanel({ tags, max = 5, title = 'Debug', defaultOpen = true 
         : null}
     </View>
   );
+}
+
+// Format every debug entry as a single shareable text blob. Used by the share
+// button — pastes cleanly into chat, email, or a bug report.
+function formatEntries(entries: DebugEntry[]): string {
+  return entries
+    .map((e, idx) => {
+      const lines: string[] = [];
+      lines.push(`── Entry ${idx + 1} ──────────────────────────────────────`);
+      lines.push(`Tag:        ${e.tag}`);
+      lines.push(`Outcome:    ${e.outcome}`);
+      lines.push(`Status:     ${e.status}`);
+      lines.push(`Method:     ${e.method}`);
+      lines.push(`URL:        ${e.url}`);
+      lines.push(`Time:       ${e.timestamp}`);
+      lines.push(`Duration:   ${e.durationMs} ms`);
+      if (e.requestId)   lines.push(`Request ID: ${e.requestId}`);
+      if (e.errorCode)   lines.push(`Error code: ${e.errorCode}`);
+      if (e.errorMessage) lines.push(`Error msg:  ${e.errorMessage}`);
+      if (e.requestBody !== undefined) {
+        lines.push('Request body:');
+        try { lines.push(JSON.stringify(e.requestBody, null, 2)); }
+        catch { lines.push(String(e.requestBody)); }
+      }
+      if (e.responseBody !== undefined) {
+        lines.push(e.outcome === 'error' ? 'Error body:' : 'Response body:');
+        try { lines.push(JSON.stringify(e.responseBody, null, 2)); }
+        catch { lines.push(String(e.responseBody)); }
+      }
+      return lines.join('\n');
+    })
+    .join('\n\n');
 }
 
 function EntryHeader({

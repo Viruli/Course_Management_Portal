@@ -1,7 +1,8 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
-  ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
+  ActivityIndicator, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View,
 } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
 import {
   Filter, ClipboardList, CheckCheck, BookOpen, Check, X, XCircle, ChevronDown, Search,
 } from 'lucide-react-native';
@@ -38,9 +39,14 @@ export function EnrolmentsScreen() {
   const [selectedCourseId,  setSelectedCourseId]  = useState<string | null>(null);
   const [courseSearch,      setCourseSearch]       = useState('');
 
-  useEffect(() => {
-    fetchEnrollments('pending');
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // Refetch every time the admin focuses this screen — bottom-tab navigation
+  // keeps screens mounted, so plain useEffect would only fire once and miss
+  // new enrolment requests submitted by students after the first load.
+  useFocusEffect(
+    useCallback(() => {
+      fetchEnrollments('pending');
+    }, [fetchEnrollments]),
+  );
 
   // Per-tab counts
   const counts = useMemo(() => ({
@@ -110,7 +116,7 @@ export function EnrolmentsScreen() {
   };
 
   return (
-    <ScreenContainer edges={['top']} bg={colors.surface2}>
+    <ScreenContainer edges={['top']} bg={colors.pageBg}>
       <AppBar
         title="Enrolment requests"
         subtitle={`${filtered.length} ${tabFilter}${selectedCourseId ? ' (filtered)' : ''}`}
@@ -148,7 +154,17 @@ export function EnrolmentsScreen() {
         }}
       />
 
-      <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={styles.body}
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={loadingEnrolments}
+            onRefresh={() => fetchEnrollments('pending')}
+            tintColor={colors.primary}
+          />
+        }
+      >
         {tabFilter === 'pending' && (
         <View style={styles.headRow}>
           <Eyebrow icon={<ClipboardList size={12} color={colors.bodyGreen} />}>Course access</Eyebrow>

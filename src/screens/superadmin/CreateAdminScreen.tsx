@@ -105,7 +105,7 @@ export function CreateAdminScreen({ navigation }: Props) {
   };
 
   return (
-    <ScreenContainer edges={['top', 'bottom']}>
+    <ScreenContainer edges={['top', 'bottom']} bg={colors.pageBg}>
       <AppBar
         title="Create Admin"
         leading={

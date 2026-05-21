@@ -158,25 +158,51 @@ export function deleteCourse(id: string): Promise<ApiResult<undefined>> {
 export type AdminBatchState = 'draft' | 'open' | 'closed';
 
 export interface ApiAdminBatch {
-  id:          string;
-  courseId:    string;
-  name:        string;
-  intakeStart: string;          // ISO date — enrollment window opens
-  intakeEnd:   string;          // ISO date — enrollment window closes
-  startDate?:  string | null;   // ISO date — course begins for this cohort
-  endDate?:    string | null;   // ISO date — course ends for this cohort
-  state:       AdminBatchState;
-  createdAt:   string;
-  updatedAt:   string;
+  id:               string;
+  courseId:         string;
+  name:             string;
+  intakeStart:      string;             // ISO date — enrollment window opens
+  intakeEnd:        string;             // ISO date — enrollment window closes
+  scheduledOpenAt?: string | null;      // V2 — ISO datetime; triggers auto-open job
+  capacity?:        number | null;      // V2 — optional max student count
+  state:            AdminBatchState;
+  createdAt:        string;
+  updatedAt:        string;
+  /** @deprecated Removed in API Reference v2.3.0 §7. Kept for transition; see sprint-03 sweep. */
+  startDate?:       string | null;
+  /** @deprecated Removed in API Reference v2.3.0 §7. Kept for transition; see sprint-03 sweep. */
+  endDate?:         string | null;
 }
 
 export interface BatchPayload {
-  name:        string;
-  intakeStart: string;
-  intakeEnd:   string;
-  startDate?:  string | null;
-  endDate?:    string | null;
-  state?:      AdminBatchState;
+  name:             string;
+  intakeStart:      string;
+  intakeEnd:        string;
+  scheduledOpenAt?: string | null;
+  capacity?:        number | null;
+  state?:           AdminBatchState;
+  /** @deprecated Removed in API Reference v2.3.0 §7. Kept for transition; see sprint-03 sweep. */
+  startDate?:       string | null;
+  /** @deprecated Removed in API Reference v2.3.0 §7. Kept for transition; see sprint-03 sweep. */
+  endDate?:         string | null;
+}
+
+// API Reference v2.3.0 §7.2 requires `scheduledOpenAt` as ISO datetime
+// (e.g. "2026-06-01T08:00:00.000Z"), but the admin UI uses a date-only picker.
+// Normalise here at the API boundary so callers can keep working with `YYYY-MM-DD`.
+function toIsoDatetime(value: string | null | undefined): string | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  const trimmed = String(value).trim();
+  if (!trimmed) return null;
+  if (trimmed.includes('T')) return trimmed;            // already ISO datetime
+  const date = new Date(`${trimmed}T00:00:00.000Z`);    // date-only → midnight UTC
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
+
+function normaliseBatchPayload<T extends Partial<BatchPayload>>(p: T): T {
+  if (!('scheduledOpenAt' in p)) return p;
+  return { ...p, scheduledOpenAt: toIsoDatetime(p.scheduledOpenAt) };
 }
 
 export function listAdminBatches(courseId: string): Promise<ApiResult<ApiAdminBatch[]>> {
@@ -192,23 +218,49 @@ export function createAdminBatch(
 ): Promise<ApiResult<ApiAdminBatch>> {
   return apiFetch<ApiAdminBatch>(`/courses/${courseId}/batches`, {
     method: 'POST',
-    body:   payload,
+    body:   normaliseBatchPayload(payload),
     tag:    'batches.create',
   });
 }
 
 export function updateAdminBatch(
-  courseId: string,
-  batchId:  string,
-  patch:    Partial<BatchPayload>,
+  batchId: string,
+  patch:   Partial<BatchPayload>,
 ): Promise<ApiResult<ApiAdminBatch>> {
-  return apiFetch<ApiAdminBatch>(`/courses/${courseId}/batches/${batchId}`, {
+  return apiFetch<ApiAdminBatch>(`/batches/${batchId}`, {
     method: 'PATCH',
-    body:   patch,
+    body:   normaliseBatchPayload(patch),
     tag:    'batches.update',
   });
 }
 
+// API Reference v2.3.0 §7.3 — single-batch fetch
+export function getBatchById(batchId: string): Promise<ApiResult<ApiAdminBatch>> {
+  return apiFetch<ApiAdminBatch>(`/batches/${batchId}`, {
+    method: 'GET',
+    tag:    'batches.getById',
+  });
+}
+
+// API Reference v2.3.0 §7.5 — manual open (DRAFT → OPEN)
+export function openBatch(batchId: string): Promise<ApiResult<ApiAdminBatch>> {
+  return apiFetch<ApiAdminBatch>(`/batches/${batchId}/open`, {
+    method: 'POST',
+    tag:    'batches.open',
+  });
+}
+
+// API Reference v2.3.0 §7.6 — manual close (OPEN → CLOSED)
+export function closeBatch(batchId: string): Promise<ApiResult<ApiAdminBatch>> {
+  return apiFetch<ApiAdminBatch>(`/batches/${batchId}/close`, {
+    method: 'POST',
+    tag:    'batches.close',
+  });
+}
+
+// NOTE: API Reference v2.3.0 §7 does not list a DELETE batch endpoint.
+// `deleteAdminBatch` is kept because `CourseBuilderScreen.tsx` calls it; flag in PR
+// for backend confirmation whether the deployed API still accepts this route.
 export function deleteAdminBatch(
   courseId: string,
   batchId:  string,

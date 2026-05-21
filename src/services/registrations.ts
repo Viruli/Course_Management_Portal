@@ -51,10 +51,13 @@ export function rejectRegistration(
   id: string,
   reason?: string,
 ): Promise<ApiResult<{ message: string; studentUid: string }>> {
-  const body = reason && reason.trim() ? { reason: reason.trim() } : {};
+  const trimmed = reason?.trim();
+  // Backend's schema validator rejects an empty `{}` body with VALIDATION_ERROR.
+  // Omit the body when no reason is supplied (admins typically enter one via
+  // RejectReasonModal, but the prompt allows empty submission).
   return apiFetch(`/admin/registrations/${id}/reject`, {
     method: 'POST',
-    body,
+    body: trimmed ? { reason: trimmed } : undefined,
     tag:    'registrations.reject',
   });
 }

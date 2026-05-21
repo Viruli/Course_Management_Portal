@@ -24,6 +24,14 @@ interface State {
   setProfile: (p: ApiUserProfile) => void;
   clearProfile: () => void;
 
+  // V2 profile fields populated from GET /me
+  preferredLanguage:       string;
+  providers:               string[];
+  notificationPreferences: { email: boolean; push: boolean };
+
+  setNotificationPreferences: (prefs: { email: boolean; push: boolean }) => void;
+  setProviders: (providers: string[]) => void;
+
   // Mock per-role profiles — still used by screens not yet wired to real API.
   profiles: Record<ProfileRole, ProfileData>;
   update: (role: ProfileRole, patch: Partial<ProfileData>) => void;
@@ -58,9 +66,27 @@ const initial: Record<ProfileRole, ProfileData> = {
 };
 
 export const useProfileStore = create<State>((set) => ({
-  apiProfile: null,
-  setProfile: (p) => set({ apiProfile: p }),
-  clearProfile: () => set({ apiProfile: null }),
+  apiProfile:              null,
+  preferredLanguage:       'en',
+  providers:               [],
+  notificationPreferences: { email: true, push: true },
+
+  setProfile: (p) => set({
+    apiProfile:              p,
+    preferredLanguage:       p.preferredLanguage       ?? 'en',
+    providers:               p.providers               ?? [],
+    notificationPreferences: p.notificationPreferences ?? { email: true, push: true },
+  }),
+
+  clearProfile: () => set({
+    apiProfile:              null,
+    preferredLanguage:       'en',
+    providers:               [],
+    notificationPreferences: { email: true, push: true },
+  }),
+
+  setNotificationPreferences: (prefs) => set({ notificationPreferences: prefs }),
+  setProviders:               (providers) => set({ providers }),
 
   profiles: initial,
   update: (role, patch) =>

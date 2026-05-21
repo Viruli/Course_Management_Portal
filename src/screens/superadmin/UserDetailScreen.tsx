@@ -6,8 +6,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   ArrowLeft, ShieldCheck, Shield, GraduationCap, Check,
   CircleSlash, RotateCcw, AlertTriangle, ChevronRight,
-  Mail, Calendar, Activity, ArrowUpRight, ArrowDownRight,
-  BookOpen,
+  Mail, Calendar, Activity, ArrowUpRight,
+  BookOpen, Users, Flag, Star,
 } from 'lucide-react-native';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { AppBar } from '../../components/AppBar';
@@ -17,12 +17,13 @@ import { Button } from '../../components/Button';
 import { Badge } from '../../components/Badge';
 import { Eyebrow } from '../../components/Eyebrow';
 import { Progress } from '../../components/Progress';
+import { DebugPanel } from '../../components/DebugPanel';
 import type { Colors } from '../../theme/colors';
 import { useColors, useThemedStyles } from '../../theme/useThemedStyles';
 import { useUsersStore } from '../../store/usersStore';
 import { useAppStore } from '../../store/appStore';
 import { toast } from '../../store/uiStore';
-import { getUserById, suspendUser, reactivateUser, ApiUserDetail } from '../../services/userManagement';
+import { getUserById, suspendUser, reactivateUser, patchUserRoles, ApiUserDetail } from '../../services/userManagement';
 import { promoteToAdmin } from '../../services/admins';
 import { ApiError } from '../../services/api';
 import type { AppRole } from '../../data/types';
@@ -32,8 +33,13 @@ interface Props {
   navigation: any;
 }
 
-const roleMeta: Record<AppRole, { Icon: any; label: string; desc: string }> = {
+type DisplayRole = 'member' | 'student' | 'leader' | 'g12' | 'admin' | 'super';
+
+const roleMeta: Record<DisplayRole, { Icon: any; label: string; desc: string }> = {
+  member:  { Icon: Users,         label: 'Member',      desc: 'Church member in a cell group.' },
   student: { Icon: GraduationCap, label: 'Student',     desc: 'Can browse courses, enrol and learn.' },
+  leader:  { Icon: Flag,          label: 'Leader',      desc: 'Runs a cell group and files reports.' },
+  g12:     { Icon: Star,          label: 'G12 Leader',  desc: 'Oversees leaders and creates cell groups.' },
   admin:   { Icon: Shield,        label: 'Admin',       desc: 'Can approve sign-ups and author courses.' },
   super:   { Icon: ShieldCheck,   label: 'Super Admin', desc: 'Full platform oversight + user management.' },
 };
@@ -57,6 +63,9 @@ export function UserDetailScreen({ route, navigation }: Props) {
   const [reactivating, setReactivating] = useState(false);
   const [promoting,         setPromoting]         = useState(false);
   const [showPromoteModal,  setShowPromoteModal]  = useState(false);
+  // Tracks an in-flight cell-role promotion (G12 / Leader) so each button
+  // gets its own loading state without blocking the other.
+  const [promotingCellRole, setPromotingCellRole] = useState<'g12' | 'leader' | null>(null);
 
   const currentRole = useAppStore((s) => s.role);
 
@@ -78,8 +87,19 @@ export function UserDetailScreen({ route, navigation }: Props) {
       user && suspend(uid);  // keep mock store in sync
       toast.success(`${apiUser?.firstName ?? user?.name ?? 'User'} suspended.`);
     } catch (err) {
-      if (err instanceof ApiError && err.code === 'ALREADY_SUSPENDED') {
-        toast.error('This account is already suspended.');
+      if (err instanceof ApiError) {
+        if (err.code === 'ALREADY_SUSPENDED') {
+          toast.error('This account is already suspended.');
+        } else if (err.code === 'VALIDATION_ERROR' && err.details) {
+          // Surface the field-level details so the next regression is debuggable
+          // straight from the toast instead of the generic "Request validation failed".
+          const fields = Object.entries(err.details)
+            .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : v}`)
+            .join(' · ');
+          toast.error(`Suspend rejected — ${fields || err.message}`);
+        } else {
+          toast.error(err.message || 'Could not suspend. Please try again.');
+        }
       } else {
         toast.error('Could not suspend. Please try again.');
       }
@@ -106,6 +126,57 @@ export function UserDetailScreen({ route, navigation }: Props) {
     }
   };
 
+  // Promote to a cell-role (g12 / leader) via PATCH /users/:uid/roles {add:[role]}.
+  // Spec: .claude/_specs/008-admin-roles-and-batches.md §A.2.
+  // Captures the response so the local `apiUser` reflects the canonical roles
+  // list from the backend; falls back to the chosen role if the response is empty.
+  const handlePromoteCellRole = async (role: 'g12' | 'leader') => {
+    setPromotingCellRole(role);
+    try {
+      const result = await patchUserRoles(uid, { add: [role] });
+      // The API returns the additive roles[] array. Prefer the most senior
+      // role in the response for the local single-role chip; falls back to
+      // the role we just added.
+      const updatedRoles = result.data.roles ?? [];
+      const displayRole = updatedRoles.length > 0
+        ? updatedRoles[updatedRoles.length - 1]
+        : role;
+      setApiUser((prev) => prev ? { ...prev, role: displayRole } : prev);
+      user && changeRole(user.uid, role as AppRole);
+      const label = role === 'g12' ? 'G12 Leader' : 'Leader';
+      toast.success(`${apiUser?.firstName ?? user?.name ?? 'User'} promoted to ${label}.`);
+    } catch (err) {
+      if (err instanceof ApiError) {
+        if (err.code === 'FORBIDDEN') {
+          toast.error('Not allowed to assign that role.');
+        } else if (err.code === 'USER_NOT_FOUND') {
+          // Spec §A.2: toast and pop back.
+          toast.error('User not found.');
+          navigation.goBack();
+          return;
+        } else if (err.code === 'LAST_SUPER_ADMIN') {
+          // Spec §A.2: defensive guard, not reachable from this UI.
+          toast.error('Cannot leave the platform without a super admin.');
+        } else if (err.code === 'VALIDATION_ERROR' && err.details) {
+          // Surface field-level details (e.g. "add: must be array") so the next
+          // regression is debuggable straight from the toast.
+          const fields = Object.entries(err.details)
+            .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : v}`)
+            .join(' · ');
+          toast.error(`Promotion rejected — ${fields || err.message}`);
+        } else if (err.code === 'NETWORK_ERROR') {
+          toast.error("Couldn't reach the server. Check your connection.");
+        } else {
+          toast.error(err.message);
+        }
+      } else {
+        toast.error('Could not promote. Please try again.');
+      }
+    } finally {
+      setPromotingCellRole(null);
+    }
+  };
+
   // ── All derived values and hooks below this line must run on EVERY render
   //    (before any conditional early returns) to satisfy React's rules of hooks.
 
@@ -116,20 +187,19 @@ export function UserDetailScreen({ route, navigation }: Props) {
   const displayRole   = apiUser?.role   ?? (user?.role === 'super' ? 'super_admin' : user?.role ?? 'student');
   const displayStatus = apiUser?.status ?? (user?.status === 'pending' ? 'pending_approval' : user?.status === 'suspended' ? 'suspended' : 'approved');
 
-  // Map role string → display metadata (handles both 'super_admin' and 'super').
-  const appRole: AppRole = displayRole === 'super_admin' ? 'super' : (displayRole as AppRole);
-  const meta    = roleMeta[appRole] ?? roleMeta.student;
+  // Map API role string → DisplayRole (handles both 'super_admin' and 'super').
+  const appRole: DisplayRole = displayRole === 'super_admin' ? 'super' : (displayRole as DisplayRole);
+  const meta     = roleMeta[appRole] ?? roleMeta.student;
   const RoleIcon = meta.Icon;
 
-  // Permission rules:
-  // - Super admin: full actions on all accounts + role management
-  // - Admin: view-only for other admins/super admins; can only act on students
-  const isViewingStudent = appRole === 'student';
-  // Super admin accounts cannot be suspended — there is only one super admin
-  // and suspending them would lock the platform.
-  const canManageAccount = appRole !== 'super' &&
-    (currentRole === 'super' || (currentRole === 'admin' && isViewingStudent));
-  const canChangeRole    = currentRole === 'super';
+  // Roles an admin can manage (suspend / reactivate / approve).
+  // Super admin accounts are excluded — suspending the only super admin would lock the platform.
+  const ADMIN_MANAGEABLE: DisplayRole[] = ['member', 'student', 'leader', 'g12'];
+  const isViewingStudent  = appRole === 'student';
+  const canManageAccount  =
+    appRole !== 'super' &&
+    (currentRole === 'super' || (currentRole === 'admin' && ADMIN_MANAGEABLE.includes(appRole)));
+  const canChangeRole     = currentRole === 'super';
 
   // useMemo is a hook — must be here, before any early returns.
   const suggestedRole: AppRole | null = useMemo(() => {
@@ -141,7 +211,7 @@ export function UserDetailScreen({ route, navigation }: Props) {
   // ── Early returns (all hooks already called above) ─────────────────────────
   if (apiLoading) {
     return (
-      <ScreenContainer edges={['top']}>
+      <ScreenContainer edges={['top']} bg={colors.pageBg}>
         <AppBar title="User" leading={<IconBtn onPress={() => navigation.goBack()}><ArrowLeft size={20} color={colors.primary} /></IconBtn>} />
         <ActivityIndicator color={colors.primary} style={{ marginTop: 40 }} />
       </ScreenContainer>
@@ -150,7 +220,7 @@ export function UserDetailScreen({ route, navigation }: Props) {
 
   if (!apiUser && !user) {
     return (
-      <ScreenContainer edges={['top']}>
+      <ScreenContainer edges={['top']} bg={colors.pageBg}>
         <AppBar title="User" leading={<IconBtn onPress={() => navigation.goBack()}><ArrowLeft size={20} color={colors.primary} /></IconBtn>} />
         <View style={{ padding: 24 }}>
           <Text style={{ color: colors.bodyGreen }}>User not found.</Text>
@@ -204,7 +274,7 @@ export function UserDetailScreen({ route, navigation }: Props) {
   };
 
   return (
-    <ScreenContainer edges={['top']} bg={colors.surface2}>
+    <ScreenContainer edges={['top']} bg={colors.pageBg}>
       <AppBar
         title="User"
         leading={<IconBtn onPress={() => navigation.goBack()}><ArrowLeft size={20} color={colors.primary} /></IconBtn>}
@@ -295,6 +365,32 @@ export function UserDetailScreen({ route, navigation }: Props) {
         {canManageAccount ? (
           <View style={styles.card}>
             <Text style={styles.sectionLabel}>Account</Text>
+
+            {/* Cell-role promotions — only meaningful when the user is below the
+                target role. `canManageAccount` already excludes 'super', so we
+                only need to check the other roles that would make a promotion
+                a no-op or a demotion. */}
+            {appRole !== 'leader' && appRole !== 'g12' && appRole !== 'admin' && (
+              <Button
+                variant="secondary" full size="lg"
+                leftIcon={<Flag size={16} color={colors.primary} />}
+                disabled={promotingCellRole !== null}
+                onPress={() => handlePromoteCellRole('leader')}
+              >
+                {promotingCellRole === 'leader' ? 'Promoting…' : 'Promote to Leader'}
+              </Button>
+            )}
+            {appRole !== 'g12' && appRole !== 'admin' && (
+              <Button
+                variant="secondary" full size="lg"
+                leftIcon={<Star size={16} color={colors.primary} />}
+                disabled={promotingCellRole !== null}
+                onPress={() => handlePromoteCellRole('g12')}
+              >
+                {promotingCellRole === 'g12' ? 'Promoting…' : 'Promote to G12 Leader'}
+              </Button>
+            )}
+
             {(apiUser?.status === 'approved' || user?.status === 'active') && (
               <Button
                 variant="secondary" full size="lg"
@@ -338,6 +434,12 @@ export function UserDetailScreen({ route, navigation }: Props) {
             </Text>
           </View>
         )}
+
+        <DebugPanel
+          tags={['users.getById', 'users.patchRoles', 'users.suspend', 'users.reactivate']}
+          title="User actions debug"
+          max={5}
+        />
       </ScrollView>
 
       {/* Promote to admin confirmation modal */}
@@ -387,17 +489,17 @@ export function UserDetailScreen({ route, navigation }: Props) {
               <Text style={styles.sheetTitle}>Change role</Text>
               <Text style={styles.sheetSub}>{displayName} · {displayEmail}</Text>
               <View style={{ gap: 8, marginTop: 14 }}>
-                {(['student', 'admin', 'super'] as AppRole[]).map((r) => {
+                {(['student', 'admin', 'super'] as DisplayRole[]).map((r) => {
                   const m = roleMeta[r];
                   const Icon = m.Icon;
-                  const isCurrent = r === appRole;
+                  const isCurrent = (r as DisplayRole) === appRole;
                   // For the Super Admin row, surface that the role is
                   // exclusive and currently held by someone else.
                   const isTransfer = r === 'super' && !!currentSuper && currentSuper.uid !== user?.uid;
                   return (
                     <Pressable
                       key={r}
-                      onPress={() => handleRoleChosen(r)}
+                      onPress={() => handleRoleChosen(r as AppRole)}
                       disabled={isCurrent}
                       style={[
                         styles.roleOption,

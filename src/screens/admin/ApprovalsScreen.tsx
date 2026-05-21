@@ -1,16 +1,16 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Search, Check, X, Clock, CheckCheck, GraduationCap } from 'lucide-react-native';
+import { useFocusEffect } from '@react-navigation/native';
+import { Check, X, Clock, CheckCheck, GraduationCap, BookOpen, CalendarDays } from 'lucide-react-native';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { AppBar } from '../../components/AppBar';
-import { IconBtn } from '../../components/IconBtn';
 import { Tabs } from '../../components/Tabs';
 import { Avatar } from '../../components/Avatar';
 import { Badge } from '../../components/Badge';
 import { Button } from '../../components/Button';
 import { EmptyState } from '../../components/EmptyState';
-import { SearchField } from '../../components/SearchField';
 import { RejectReasonModal } from '../../components/RejectReasonModal';
+import { DebugPanel } from '../../components/DebugPanel';
 import { useApprovalsStore } from '../../store/approvalsStore';
 import { toast } from '../../store/uiStore';
 import type { Colors } from '../../theme/colors';
@@ -18,20 +18,7 @@ import { useColors, useThemedStyles } from '../../theme/useThemedStyles';
 
 type QueueTab   = 'student' | 'enrolments';
 type FilterStatus = 'pending' | 'approved' | 'rejected';
-
-// ─── Mock student-role requests (UI-only) ────────────────────────────────────
-const MOCK_STUDENT_REQUESTS = [
-  {
-    id: 'sr1', firstName: 'Maya', lastName: 'Rodrigo',
-    email: 'maya@gmail.com', cell: 'Care · Mt Lavinia',
-    memberSince: 'May 2, 2026', state: 'pending' as const,
-  },
-  {
-    id: 'sr2', firstName: 'Pradeep', lastName: 'De Silva',
-    email: 'pradeep@gmail.com', cell: 'G12 Youth · Dehiwala',
-    memberSince: 'Apr 28, 2026', state: 'pending' as const,
-  },
-];
+type RejectKind   = 'student' | 'enrolment';
 
 export function ApprovalsScreen() {
   const colors = useColors();
@@ -40,97 +27,112 @@ export function ApprovalsScreen() {
   // ── Queue tab ──────────────────────────────────────────────────────────────
   const [queueTab, setQueueTab] = useState<QueueTab>('student');
 
-  // ── Enrolments (existing API-backed) ──────────────────────────────────────
-  const registrationsByStatus       = useApprovalsStore((s) => s.registrationsByStatus);
-  const loadingRegistrations        = useApprovalsStore((s) => s.loadingRegistrations);
-  const fetchRegistrations          = useApprovalsStore((s) => s.fetchRegistrations);
-  const approveRegistration         = useApprovalsStore((s) => s.approveRegistration);
-  const rejectRegistration          = useApprovalsStore((s) => s.rejectRegistration);
+  // ── Student-role registrations ────────────────────────────────────────────
+  const registrationsByStatus      = useApprovalsStore((s) => s.registrationsByStatus);
+  const loadingRegistrations       = useApprovalsStore((s) => s.loadingRegistrations);
+  const fetchRegistrations         = useApprovalsStore((s) => s.fetchRegistrations);
+  const approveRegistration        = useApprovalsStore((s) => s.approveRegistration);
+  const rejectRegistration         = useApprovalsStore((s) => s.rejectRegistration);
   const bulkApproveAllRegistrations = useApprovalsStore((s) => s.bulkApproveAllRegistrations);
 
-  const [enrFilter,    setEnrFilter]   = useState<FilterStatus>('pending');
-  const registrations = registrationsByStatus[enrFilter];
-  const [searchOpen,   setSearchOpen]  = useState(false);
-  const [q,            setQ]           = useState('');
-  const [processingId, setProcessingId] = useState<string | null>(null);
-  const [rejectTarget, setRejectTarget] = useState<{ id: string; name: string } | null>(null);
+  // ── Enrolments (course enrolment requests) ────────────────────────────────
+  const enrolments          = useApprovalsStore((s) => s.enrolments);
+  const loadingEnrolments   = useApprovalsStore((s) => s.loadingEnrolments);
+  const fetchEnrollments    = useApprovalsStore((s) => s.fetchEnrollments);
+  const approveEnrolment    = useApprovalsStore((s) => s.approveEnrolment);
+  const rejectEnrolment     = useApprovalsStore((s) => s.rejectEnrolment);
+  const approveAllEnrolments = useApprovalsStore((s) => s.approveAllEnrolments);
 
-  useEffect(() => { fetchRegistrations(enrFilter, q || undefined); }, [enrFilter]);
-  useEffect(() => { fetchRegistrations('approved'); fetchRegistrations('rejected'); }, []);
+  const [enrFilter,    setEnrFilter]    = useState<FilterStatus>('pending');
+  const [processingId, setProcessingId] = useState<string | null>(null);
+  const [rejectTarget, setRejectTarget] = useState<{ id: string; name: string; kind: RejectKind } | null>(null);
+
+  // Refetch BOTH queues on every focus
+  useFocusEffect(
+    useCallback(() => {
+      fetchRegistrations('pending');
+      fetchEnrollments();
+    }, [fetchRegistrations, fetchEnrollments]),
+  );
+
+  // Also refetch enrollments whenever the admin switches to the enrolments tab
+  useEffect(() => {
+    if (queueTab === 'enrolments') fetchEnrollments();
+  }, [queueTab]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const enrCounts = useMemo(() => ({
-    pending:  registrationsByStatus.pending.length,
-    approved: registrationsByStatus.approved.length,
-    rejected: registrationsByStatus.rejected.length,
-  }), [registrationsByStatus]);
+    pending:  enrolments.filter((e) => e.state === 'pending').length,
+    approved: enrolments.filter((e) => e.state === 'approved').length,
+    rejected: enrolments.filter((e) => e.state === 'rejected').length,
+  }), [enrolments]);
 
-  const filteredEnr = useMemo(() => {
-    const ql = q.trim().toLowerCase();
-    if (!ql) return registrations;
-    return registrations.filter((r) =>
-      `${r.firstName} ${r.lastName}`.toLowerCase().includes(ql) || r.email.toLowerCase().includes(ql),
-    );
-  }, [registrations, q]);
+  const filteredEnr = useMemo(
+    () => enrolments.filter((e) => e.state === enrFilter),
+    [enrolments, enrFilter],
+  );
 
-  const handleApprove = async (id: string, name: string) => {
+  const handleApproveEnrolment = async (id: string, name: string, course: string) => {
+    setProcessingId(id);
+    try {
+      await approveEnrolment(id);
+      toast.success(`Approved ${name} → ${course}.`);
+    } catch { toast.error('Could not approve. Please try again.'); }
+    finally  { setProcessingId(null); }
+  };
+
+  const handleApproveStudent = async (id: string, name: string) => {
     setProcessingId(id);
     try {
       await approveRegistration(id);
-      toast.success(`Approved ${name}'s enrolment.`);
+      toast.success(`Approved ${name}'s student request.`);
     } catch { toast.error('Could not approve. Please try again.'); }
     finally  { setProcessingId(null); }
   };
 
   const handleRejectConfirm = async (reason?: string) => {
     if (!rejectTarget) return;
-    const { id, name } = rejectTarget;
+    const { id, name, kind } = rejectTarget;
     setRejectTarget(null);
     setProcessingId(id);
     try {
-      await rejectRegistration(id, reason);
-      toast.success(`Rejected ${name}'s enrolment.`);
+      if (kind === 'student') {
+        await rejectRegistration(id, reason);
+        toast.success(`Rejected ${name}'s student request.`);
+      } else {
+        await rejectEnrolment(id, reason);
+        toast.success(`Rejected ${name}'s enrolment.`);
+      }
     } catch { toast.error('Could not reject. Please try again.'); }
     finally  { setProcessingId(null); }
   };
 
-  const handleBulkApprove = async () => {
-    const { approved, failed } = await bulkApproveAllRegistrations();
-    if (approved === 0 && failed === 0) toast.info('No pending enrolments to approve.');
-    else if (failed === 0) toast.success(`${approved} enrolment${approved === 1 ? '' : 's'} approved.`);
+  const handleBulkApproveEnrolments = async () => {
+    if (enrCounts.pending === 0) { toast.info('No pending enrolments to approve.'); return; }
+    const { approved, failed } = await approveAllEnrolments();
+    if (failed === 0) toast.success(`${approved} enrolment${approved === 1 ? '' : 's'} approved.`);
     else toast.info(`${approved} approved. ${failed} failed.`);
   };
 
-  // ── Student requests (UI-only mock) ───────────────────────────────────────
-  const [studentReqs, setStudentReqs] = useState(MOCK_STUDENT_REQUESTS);
-
-  const handleApproveStudent = (id: string, name: string) => {
-    setStudentReqs((prev) => prev.filter((r) => r.id !== id));
-    toast.success(`Approved ${name}'s student request.`);
+  const handleBulkApproveStudents = async () => {
+    const { approved, failed } = await bulkApproveAllRegistrations();
+    if (approved === 0 && failed === 0) {
+      toast.info('No pending student requests to approve.');
+    } else if (failed === 0) {
+      toast.success(`${approved} request${approved === 1 ? '' : 's'} approved.`);
+    } else {
+      toast.info(`${approved} approved. ${failed} failed — they may have already been processed.`);
+    }
   };
-  const handleRejectStudent = (id: string, name: string) => {
-    setStudentReqs((prev) => prev.filter((r) => r.id !== id));
-    toast.info(`Rejected ${name}'s student request.`);
-  };
 
+  const studentReqs = registrationsByStatus.pending;
   const totalPending = studentReqs.length + enrCounts.pending;
 
   return (
-    <ScreenContainer edges={['top']} bg={colors.surface2}>
+    <ScreenContainer edges={['top']} bg={colors.pageBg}>
       <AppBar
         title="Approvals"
         subtitle={`${totalPending} pending`}
-        trailing={
-          <IconBtn onPress={() => setSearchOpen((v) => !v)}>
-            <Search size={18} color={colors.primary} />
-          </IconBtn>
-        }
       />
-
-      {searchOpen && queueTab === 'enrolments' ? (
-        <View style={styles.searchBar}>
-          <SearchField value={q} onChange={setQ} placeholder="Search name or email…" />
-        </View>
-      ) : null}
 
       {/* Top-level queue tab switcher */}
       <View style={styles.queueTabBar}>
@@ -157,21 +159,22 @@ export function ApprovalsScreen() {
             <Button
               variant="secondary" size="sm"
               leftIcon={<CheckCheck size={14} color={colors.primary} />}
-              onPress={() => {
-                setStudentReqs([]);
-                toast.success('All student requests approved.');
-              }}
+              onPress={handleBulkApproveStudents}
             >
               Approve all
             </Button>
           )}
 
-          {studentReqs.length === 0 ? (
+          {loadingRegistrations ? (
+            <ActivityIndicator color={colors.primary} style={{ marginTop: 32 }} />
+          ) : studentReqs.length === 0 ? (
             <EmptyState icon="CheckCheck" title="All caught up!" body="No pending student requests right now." />
           ) : (
             <View style={{ gap: 10 }}>
               {studentReqs.map((r) => {
-                const name = `${r.firstName} ${r.lastName}`;
+                const name = `${r.firstName} ${r.lastName}`.trim() || r.email;
+                const isProcessing = processingId === r.id;
+                const submitted = new Date(r.submittedAt).toLocaleDateString();
                 return (
                   <View key={r.id} style={styles.card}>
                     <View style={styles.cardHead}>
@@ -180,8 +183,7 @@ export function ApprovalsScreen() {
                         <Text style={styles.name}>{name}</Text>
                         <Text style={styles.email}>{r.email}</Text>
                         <View style={styles.pillRow}>
-                          <View style={styles.pill}><Text style={styles.pillText}>Member since {r.memberSince}</Text></View>
-                          <View style={styles.pill}><Text style={styles.pillText}>{r.cell}</Text></View>
+                          <View style={styles.pill}><Text style={styles.pillText}>Submitted {submitted}</Text></View>
                         </View>
                       </View>
                       <Badge tone="warning" icon={<Clock size={11} color={colors.warning} />}>Pending</Badge>
@@ -192,10 +194,22 @@ export function ApprovalsScreen() {
                     </View>
                     <View style={styles.actions}>
                       <View style={{ flex: 1 }}>
-                        <Button variant="secondary" size="sm" full leftIcon={<X size={14} color={colors.primary} />} onPress={() => handleRejectStudent(r.id, name)}>Reject</Button>
+                        <Button
+                          variant="secondary" size="sm" full
+                          leftIcon={<X size={14} color={colors.primary} />}
+                          disabled={isProcessing}
+                          onPress={() => setRejectTarget({ id: r.id, name, kind: 'student' })}
+                        >Reject</Button>
                       </View>
                       <View style={{ flex: 1 }}>
-                        <Button size="sm" full leftIcon={<Check size={14} color={colors.white} />} onPress={() => handleApproveStudent(r.id, name)}>Approve</Button>
+                        <Button
+                          size="sm" full
+                          leftIcon={<Check size={14} color={colors.white} />}
+                          disabled={isProcessing}
+                          onPress={() => handleApproveStudent(r.id, name)}
+                        >
+                          {isProcessing ? 'Approving…' : 'Approve'}
+                        </Button>
                       </View>
                     </View>
                   </View>
@@ -203,6 +217,7 @@ export function ApprovalsScreen() {
               })}
             </View>
           )}
+          <DebugPanel tags={['roleRequests.list', 'roleRequests.approve', 'roleRequests.reject']} title="Student requests debug" />
         </ScrollView>
       )}
 
@@ -220,12 +235,18 @@ export function ApprovalsScreen() {
           />
 
           {enrFilter === 'pending' && filteredEnr.length > 0 ? (
-            <Button variant="secondary" size="sm" leftIcon={<CheckCheck size={14} color={colors.primary} />} onPress={handleBulkApprove}>
+            <Button
+              variant="secondary" size="sm"
+              leftIcon={<CheckCheck size={14} color={colors.primary} />}
+              onPress={handleBulkApproveEnrolments}
+            >
               Approve all pending
             </Button>
           ) : null}
 
-          {loadingRegistrations ? (
+          <DebugPanel tags={['enrollments.list']} title="Enrollments debug" />
+
+          {loadingEnrolments ? (
             <ActivityIndicator color={colors.primary} style={{ marginTop: 32 }} />
           ) : filteredEnr.length === 0 ? (
             <EmptyState
@@ -235,29 +256,84 @@ export function ApprovalsScreen() {
             />
           ) : (
             <View style={{ gap: 10 }}>
-              {filteredEnr.map((r) => {
-                const name = `${r.firstName} ${r.lastName}`;
-                const isProcessing = processingId === r.id;
+              {filteredEnr.map((e) => {
+                const isProcessing  = processingId === e.id;
+                const displayName   = e.studentName  ?? `User ${e.studentUid.slice(0, 8)}…`;
+                const displayEmail  = e.studentEmail ?? '';
+                const displayCourse = e.courseTitle  ?? `Course ${e.courseId.slice(0, 8)}…`;
+                const displayBatch  = e.batchName    ?? null;
+                const displayDate   = new Date(e.submittedAt ?? e.createdAt).toLocaleDateString();
                 return (
-                  <View key={r.id} style={styles.card}>
+                  <View key={e.id} style={styles.card}>
+                    {/* Student row */}
                     <View style={styles.cardHead}>
-                      <Avatar size={42} name={name} variant="dark" />
+                      <Avatar size={42} name={displayName} variant="dark" />
                       <View style={{ flex: 1 }}>
-                        <Text style={styles.name}>{name}</Text>
-                        <Text style={styles.email}>{r.email}</Text>
-                        <Text style={styles.when}>Submitted {new Date(r.submittedAt).toLocaleDateString()}</Text>
+                        <Text style={styles.name}>{displayName}</Text>
+                        {displayEmail ? <Text style={styles.email}>{displayEmail}</Text> : null}
                       </View>
-                      {r.state === 'pending'  && <Badge tone="warning" icon={<Clock size={11} color={colors.warning} />}>Pending</Badge>}
-                      {r.state === 'approved' && <Badge tone="success">Approved</Badge>}
-                      {r.state === 'rejected' && <Badge tone="error">Rejected</Badge>}
+                      {e.state === 'pending'  && <Badge tone="warning" icon={<Clock size={11} color={colors.warning} />}>Pending</Badge>}
+                      {e.state === 'approved' && <Badge tone="success">Approved</Badge>}
+                      {e.state === 'rejected' && <Badge tone="error">Rejected</Badge>}
                     </View>
-                    {r.state === 'pending' && (
-                      <View style={styles.actions}>
-                        <View style={{ flex: 1 }}>
-                          <Button variant="secondary" size="sm" full leftIcon={<X size={14} color={colors.primary} />} disabled={isProcessing} onPress={() => setRejectTarget({ id: r.id, name })}>Reject</Button>
+
+                    {/* Course + batch + date info strip */}
+                    <View style={styles.infoStrip}>
+                      <View style={styles.infoRow}>
+                        <View style={styles.infoIcon}>
+                          <BookOpen size={13} color={colors.accent} />
                         </View>
                         <View style={{ flex: 1 }}>
-                          <Button size="sm" full leftIcon={<Check size={14} color={colors.white} />} disabled={isProcessing} onPress={() => handleApprove(r.id, name)}>
+                          <Text style={styles.infoLabel}>Course</Text>
+                          <Text style={styles.infoValue} numberOfLines={1}>{displayCourse}</Text>
+                        </View>
+                      </View>
+                      {displayBatch ? (
+                        <View style={[styles.infoRow, styles.infoRowBorder]}>
+                          <View style={styles.infoIcon}>
+                            <CalendarDays size={13} color={colors.accent} />
+                          </View>
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.infoLabel}>Batch</Text>
+                            <Text style={styles.infoValue} numberOfLines={1}>{displayBatch}</Text>
+                          </View>
+                        </View>
+                      ) : null}
+                      <View style={[styles.infoRow, styles.infoRowBorder]}>
+                        <View style={styles.infoIcon}>
+                          <Clock size={13} color={colors.accent} />
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.infoLabel}>Submitted</Text>
+                          <Text style={styles.infoValue}>{displayDate}</Text>
+                        </View>
+                      </View>
+                    </View>
+
+                    {e.state === 'rejected' && e.reason ? (
+                      <View style={styles.reasonRow}>
+                        <Text style={styles.reasonLabel}>Reason: </Text>
+                        <Text style={styles.reasonText}>{e.reason}</Text>
+                      </View>
+                    ) : null}
+
+                    {enrFilter === 'pending' && (
+                      <View style={styles.actions}>
+                        <View style={{ flex: 1 }}>
+                          <Button
+                            variant="secondary" size="sm" full
+                            leftIcon={<X size={14} color={colors.primary} />}
+                            disabled={isProcessing}
+                            onPress={() => setRejectTarget({ id: e.id, name: displayName, kind: 'enrolment' })}
+                          >Reject</Button>
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <Button
+                            size="sm" full
+                            leftIcon={<Check size={14} color={colors.white} />}
+                            disabled={isProcessing}
+                            onPress={() => handleApproveEnrolment(e.id, displayName, displayCourse)}
+                          >
                             {isProcessing ? 'Approving…' : 'Approve'}
                           </Button>
                         </View>
@@ -273,7 +349,7 @@ export function ApprovalsScreen() {
 
       <RejectReasonModal
         visible={rejectTarget !== null}
-        title="Reject enrolment"
+        title={rejectTarget?.kind === 'student' ? 'Reject student request' : 'Reject enrolment'}
         onConfirm={handleRejectConfirm}
         onCancel={() => setRejectTarget(null)}
       />
@@ -304,7 +380,6 @@ function TabPill({ label, count, active, onPress, colors }: {
 }
 
 const createStyles = (colors: Colors) => StyleSheet.create({
-  searchBar:   { paddingHorizontal: 16, paddingVertical: 10, backgroundColor: colors.surface, borderBottomColor: colors.stroke, borderBottomWidth: StyleSheet.hairlineWidth },
   queueTabBar: { flexDirection: 'row', padding: 10, backgroundColor: colors.surface, borderBottomColor: colors.stroke, borderBottomWidth: StyleSheet.hairlineWidth },
   body:        { padding: 16, gap: 14, paddingBottom: 100 },
   card: {
@@ -320,6 +395,26 @@ const createStyles = (colors: Colors) => StyleSheet.create({
   reqInfoText: { fontSize: 12, color: colors.bodyGreen, flex: 1 },
   name:        { fontSize: 14, fontWeight: '700', color: colors.primary },
   email:       { fontSize: 12, color: colors.bodyGreen, marginTop: 2 },
-  when:        { fontSize: 11, color: colors.muted, marginTop: 2 },
   actions:     { flexDirection: 'row', gap: 8 },
+
+  // Enrolment info strip — course / batch / date
+  infoStrip: {
+    backgroundColor: colors.lightGray,
+    borderRadius: 12, overflow: 'hidden',
+  },
+  infoRow: {
+    flexDirection: 'row', alignItems: 'center', gap: 10,
+    paddingHorizontal: 12, paddingVertical: 10,
+  },
+  infoRowBorder: { borderTopColor: colors.stroke2, borderTopWidth: StyleSheet.hairlineWidth },
+  infoIcon: {
+    width: 28, height: 28, borderRadius: 8,
+    backgroundColor: colors.brand,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  infoLabel: { fontSize: 10, fontWeight: '600', color: colors.muted, textTransform: 'uppercase', letterSpacing: 0.4 },
+  infoValue: { fontSize: 13, fontWeight: '700', color: colors.primary, marginTop: 1 },
+  reasonRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 2 },
+  reasonLabel: { fontSize: 11, fontWeight: '700', color: colors.bodyGreen },
+  reasonText: { fontSize: 11, color: colors.bodyGreen, flex: 1 },
 });

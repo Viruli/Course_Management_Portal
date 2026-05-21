@@ -138,21 +138,39 @@ export function LessonEditorScreen({ route, navigation }: Props) {
       setDraft((d) => ({ ...d, url: v }));
       setCreateError('');
     } else {
+      // Local builder field keeps the raw URL/ID the user typed (so they can
+      // see and edit it). The debounced PATCH sends only `youtubeVideoId`
+      // (extracted 11-char ID) — backend's strict validator rejects unknown
+      // fields, so we cannot send the raw URL alongside.
       updateLessonLocal(semesterId, subjectId, lessonId!, { url: v });
-      patch({ url: v });
+      const extracted = youtubeIdFromInput(v);
+      if (extracted) patch({ youtubeVideoId: extracted });
     }
   };
 
   const handleCreateLesson = async () => {
     if (!draft.title.trim()) { setCreateError('Title is required.'); return; }
     if (!draft.url.trim())   { setCreateError('Video URL is required.'); return; }
+    const videoId = youtubeIdFromInput(draft.url.trim());
+    if (!videoId) {
+      setCreateError("That doesn't look like a valid YouTube URL or video ID.");
+      return;
+    }
     setSaving(true); setCreateError('');
     try {
       const title       = draft.title.trim();
       const url         = draft.url.trim();
       const description = draft.description.trim();
 
-      const r = await createLesson(subjectId, { title, url, description });
+      // Spec §9.6: body has exactly `title`, `description`, `youtubeVideoId`,
+      // `attachmentIds`. The deployed backend uses strict validation — any
+      // extra field (e.g. the pre-v2.3.0 `url` field) returns 400
+      // VALIDATION_ERROR, so we send the canonical four only.
+      const r = await createLesson(subjectId, {
+        title,
+        youtubeVideoId: videoId,
+        description,
+      });
 
       // addLesson creates a blank entry; immediately populate it with the
       // actual values so the lesson row in the builder shows the correct title.
@@ -175,11 +193,16 @@ export function LessonEditorScreen({ route, navigation }: Props) {
       cancelPending();
       setSaving(true);
       try {
-        await apiUpdateLesson(lessonId, {
+        // Convert the local URL/ID input to the canonical 11-char ID per
+        // spec §9.6. If the input doesn't yield a valid ID, omit the field
+        // rather than send garbage — title/description still round-trip.
+        const extractedId = youtubeIdFromInput(formUrl);
+        const patchBody: Parameters<typeof apiUpdateLesson>[1] = {
           title:       formTitle,
-          url:         formUrl,
           description: formDesc,
-        });
+        };
+        if (extractedId) patchBody.youtubeVideoId = extractedId;
+        await apiUpdateLesson(lessonId, patchBody);
       } catch (err) {
         if (err instanceof ApiError) toast.error(`Save failed: ${err.message}`);
         else toast.error('Save failed. Please try again.');
@@ -248,7 +271,7 @@ export function LessonEditorScreen({ route, navigation }: Props) {
   const attachments = lesson?.attachments ?? [];
 
   return (
-    <ScreenContainer edges={['top']} bg={colors.surface2}>
+    <ScreenContainer edges={['top']} bg={colors.pageBg}>
       <AppBar
         title={isCreateMode ? 'New lesson' : (lesson!.title || 'Lesson')}
         leading={<IconBtn onPress={() => navigation.goBack()}><ArrowLeft size={20} color={colors.primary} /></IconBtn>}

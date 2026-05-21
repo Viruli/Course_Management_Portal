@@ -31,7 +31,7 @@ export function NotificationsScreen({ items, onBack, onMarkAll, onItemPress }: P
   const unread = items.filter((n) => !n.read).length;
 
   return (
-    <ScreenContainer edges={['top']} bg={colors.surface}>
+    <ScreenContainer edges={['top']} bg={colors.pageBg}>
       <AppBar
         title="Notifications"
         leading={<IconBtn onPress={onBack}><ArrowLeft size={20} color={colors.primary} /></IconBtn>}

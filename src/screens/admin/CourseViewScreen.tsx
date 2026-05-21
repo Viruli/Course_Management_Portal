@@ -21,7 +21,7 @@ import {
   ApiCourseDetail, ApiSemesterInTree,
 } from '../../services/courses';
 import { listSemesters } from '../../services/semesters';
-import { listSubjects, listLessons, ApiLesson } from '../../services/subjects';
+import { listSubjects, listLessons, youtubeIdFromInput, ApiLesson } from '../../services/subjects';
 import { ApiError } from '../../services/api';
 import { toast } from '../../store/uiStore';
 import { useCourseBuilderStore } from '../../store/courseBuilderStore';
@@ -86,11 +86,14 @@ export function CourseViewScreen({ courseId, navigation, onBack, onEdit }: Props
         createdAt:    s.createdAt ?? '',
         updatedAt:    s.updatedAt ?? '',
         subjects: (Array.isArray(s.subjects) ? s.subjects : []).map((sub: any) => ({
-          id:        sub.id,
-          title:     sub.title ?? sub.name ?? '',
-          order:     sub.order ?? sub.sortOrder ?? 0,
-          createdAt: sub.createdAt ?? '',
-          updatedAt: sub.updatedAt ?? '',
+          id:             sub.id,
+          title:          sub.title ?? sub.name ?? '',
+          order:          sub.order ?? sub.sortOrder ?? 0,
+          createdAt:      sub.createdAt ?? '',
+          updatedAt:      sub.updatedAt ?? '',
+          description:    sub.description ?? '',
+          youtubeVideoId: sub.youtubeVideoId ?? null,
+          attachments:    sub.attachments ?? [],
         })),
       });
 
@@ -121,23 +124,29 @@ export function CourseViewScreen({ courseId, navigation, onBack, onEdit }: Props
           createdAt:    '',
           updatedAt:    '',
           subjects: sem.subjects.map((sub, subIdx) => ({
-            id:        sub.id,
-            title:     sub.title,
-            order:     subIdx + 1,
-            createdAt: '',
-            updatedAt: '',
+            id:             sub.id,
+            title:          sub.title,
+            order:          subIdx + 1,
+            createdAt:      '',
+            updatedAt:      '',
+            description:    (sub as any).description ?? '',
+            youtubeVideoId: (sub as any).youtubeVideoId ?? null,
+            attachments:    (sub as any).attachments ?? [],
             lessons:   sub.lessons.map((l, lIdx) => ({
-              id:          l.id,
-              subjectId:   sub.id,
-              courseId:    courseId,
-              semesterId:  sem.id,
-              title:       l.title,
-              description: l.description,
-              url:         l.url,
-              order:       lIdx + 1,
-              deletedAt:   null,
-              createdAt:   '',
-              updatedAt:   '',
+              id:             l.id,
+              subjectId:      sub.id,
+              courseId:       courseId,
+              semesterId:     sem.id,
+              title:          l.title,
+              description:    l.description,
+              // Spec §9.5: the API shape uses `youtubeVideoId` (raw 11-char ID).
+              // The local builder field holds whatever the user typed (URL or
+              // ID); extract the canonical ID before synthesising the API shape.
+              youtubeVideoId: youtubeIdFromInput(l.url) ?? null,
+              order:          lIdx + 1,
+              deletedAt:      null,
+              createdAt:      '',
+              updatedAt:      '',
             } as ApiLesson)),
           })),
         }));
@@ -159,11 +168,14 @@ export function CourseViewScreen({ courseId, navigation, onBack, onEdit }: Props
             try {
               const subRes = await listSubjects(sem.id);
               subjects = (subRes.data ?? []).map((s: any) => ({
-                id:        s.id,
-                title:     s.title ?? s.name ?? '',
-                order:     s.order ?? s.sortOrder ?? 0,
-                createdAt: s.createdAt ?? '',
-                updatedAt: s.updatedAt ?? '',
+                id:             s.id,
+                title:          s.title ?? s.name ?? '',
+                order:          s.order ?? s.sortOrder ?? 0,
+                createdAt:      s.createdAt ?? '',
+                updatedAt:      s.updatedAt ?? '',
+                description:    s.description ?? '',
+                youtubeVideoId: s.youtubeVideoId ?? null,
+                attachments:    s.attachments ?? [],
               }));
             } catch { /* subjects stays empty */ }
           }
@@ -236,7 +248,7 @@ export function CourseViewScreen({ courseId, navigation, onBack, onEdit }: Props
   };
 
   return (
-    <ScreenContainer edges={['top']}>
+    <ScreenContainer edges={['top']} bg={colors.pageBg}>
       <AppBar
         title="Course"
         leading={<IconBtn onPress={onBack}><ArrowLeft size={20} color={colors.primary} /></IconBtn>}

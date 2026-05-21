@@ -10,7 +10,6 @@ web-build/
 expo-env.d.ts
 
 # IDE / local config
-.vscode/
 .claude/settings.local.json
 .cursor/
 
@@ -71,8 +70,6 @@ yarn-error.log
 *.mobileprovision
 
 # Environment files
-.env
-.env.local
 .env.*.local
 
 # Jest coverage
@@ -81,3 +78,4 @@ coverage/
 # Detox
 .detoxrc.js
 e2e/artifacts/
+config.bat

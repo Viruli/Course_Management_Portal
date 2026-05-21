@@ -1,24 +1,22 @@
-import React from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Bell, Play, BookOpen, Users, Award, Send, ChevronRight } from 'lucide-react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Avatar } from '../../components/Avatar';
 import { IconBtn } from '../../components/IconBtn';
 import { Progress } from '../../components/Progress';
 import { Stat } from '../../components/Stat';
-import { CourseCard } from '../../components/CourseCard';
-import { RecCard } from '../../components/RecCard';
 import { SectionHeader } from '../../components/SectionHeader';
-import { COURSES, LESSON } from '../../data/mock';
+import { listMyEnrollments, enrollmentStatus, ApiEnrollment } from '../../services/studentEnrollments';
+import { getCourseProgress, ApiCourseProgress } from '../../services/progress';
+import { listCourses, ApiCourse } from '../../services/courses';
 import { useProfileStore, fullName } from '../../store/profileStore';
-import { useNotificationsStore } from '../../store/notificationsStore';
 import type { Colors } from '../../theme/colors';
 import { useColors, useThemedStyles } from '../../theme/useThemedStyles';
-import type { Course } from '../../data/types';
 
 interface Props {
   onContinue: () => void;
-  onCourse: (c: Course) => void;
+  onCourse: (courseId: string) => void;
   onTabChange: (tab: 'home' | 'cells' | 'bible' | 'profile') => void;
   onBell: () => void;
 }
@@ -31,13 +29,79 @@ const TRACKS = [
 ];
 
 export function StudentHomeScreen({ onContinue, onCourse, onTabChange, onBell }: Props) {
-  const colors   = useColors();
-  const styles   = useThemedStyles(createStyles);
-  const inProgress  = COURSES.filter((c) => c.progress > 0);
-  const recommended = COURSES.filter((c) => c.progress === 0).slice(0, 2);
-  const current     = COURSES.find((c) => c.id === 'math')!;
-  const profile     = useProfileStore((s) => s.profiles.student);
-  const unread      = useNotificationsStore((s) => s.byAudience.student.filter((n) => !n.read).length);
+  const colors     = useColors();
+  const styles     = useThemedStyles(createStyles);
+  const apiProfile = useProfileStore((s) => s.apiProfile);
+  const mockProfile = useProfileStore((s) => s.profiles.student);
+
+  const displayName     = apiProfile
+    ? `${apiProfile.firstName} ${apiProfile.lastName}`.trim()
+    : fullName(mockProfile);
+  const displayPhotoUri = apiProfile?.profilePhotoUrl ?? mockProfile.photoUri;
+
+  const [enrollments,  setEnrollments]  = useState<ApiEnrollment[]>([]);
+  const [progressMap,  setProgressMap]  = useState<Record<string, ApiCourseProgress>>({});
+  const [titleMap,     setTitleMap]     = useState<Record<string, string>>({});
+  const [recommended,  setRecommended]  = useState<ApiCourse[]>([]);
+  const [loading,      setLoading]      = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      setLoading(true);
+      try {
+        const [enrollRes, courseRes] = await Promise.all([
+          listMyEnrollments(),
+          listCourses({ limit: 20 }),
+        ]);
+        if (cancelled) return;
+
+        const raw = enrollRes.data as any;
+        const items: ApiEnrollment[] = Array.isArray(raw) ? raw : (raw?.items ?? []);
+        const approved = items.filter((e) => enrollmentStatus(e) === 'approved');
+        setEnrollments(approved);
+
+        // Course titles for display
+        const courseRaw = courseRes.data as any;
+        const courseItems: ApiCourse[] = Array.isArray(courseRaw)
+          ? courseRaw
+          : (courseRaw?.items ?? []);
+        const titles: Record<string, string> = {};
+        for (const c of courseItems) titles[c.id] = c.title ?? c.id;
+        setTitleMap(titles);
+
+        // Courses not enrolled in → recommended
+        const enrolledIds = new Set(approved.map((e) => e.courseId));
+        setRecommended(courseItems.filter((c) => !enrolledIds.has(c.id)).slice(0, 2));
+
+        // Fetch progress for each approved enrollment
+        const progResults = await Promise.allSettled(
+          approved.map((e) => getCourseProgress(e.courseId)),
+        );
+        if (cancelled) return;
+        const pmap: Record<string, ApiCourseProgress> = {};
+        progResults.forEach((r, i) => {
+          if (r.status === 'fulfilled') pmap[approved[i].courseId] = r.value.data;
+        });
+        setProgressMap(pmap);
+      } catch { /* silent — screen stays empty */ }
+      finally { if (!cancelled) setLoading(false); }
+    };
+    load();
+    return () => { cancelled = true; };
+  }, []);
+
+  const inProgress = enrollments.filter((e) => {
+    const p = progressMap[e.courseId];
+    return p && p.completionPercent > 0 && p.completionPercent < 100;
+  });
+
+  // Most-recently-accessed enrollment for the continue card
+  const continueEnrollment = inProgress[0] ?? enrollments[0] ?? null;
+  const continueProgress   = continueEnrollment ? progressMap[continueEnrollment.courseId] : null;
+  const continueTitle      = continueEnrollment
+    ? (titleMap[continueEnrollment.courseId] ?? 'Continue learning')
+    : null;
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.pageBg }}>
@@ -45,15 +109,14 @@ export function StudentHomeScreen({ onContinue, onCourse, onTabChange, onBell }:
         {/* ── Hero ─────────────────────────────────────────────────────────── */}
         <SafeAreaView edges={['top']} style={styles.hero}>
           <View style={styles.heroGlow} pointerEvents="none" />
-
           <View style={styles.titleBar}>
             <Text style={styles.brand}>TCCR</Text>
             <View style={styles.titleBarActions}>
-              <IconBtn dark badge={unread} onPress={onBell}>
+              <IconBtn dark onPress={onBell}>
                 <Bell size={18} color={colors.white} />
               </IconBtn>
               <Pressable onPress={() => onTabChange('profile')} style={styles.avatarBtn}>
-                <Avatar size={36} name={fullName(profile)} variant="lime" photoUri={profile.photoUri} />
+                <Avatar size={36} name={displayName} variant="lime" photoUri={displayPhotoUri ?? undefined} />
               </Pressable>
             </View>
           </View>
@@ -61,33 +124,58 @@ export function StudentHomeScreen({ onContinue, onCourse, onTabChange, onBell }:
           <Text style={styles.h1}>
             Ready to <Text style={{ color: colors.accent }}>keep going?</Text>
           </Text>
-          <Text style={styles.heroSub}>
-            You've completed{' '}
-            <Text style={{ color: colors.white, fontWeight: '700' }}>3 lessons</Text> this week.
-          </Text>
+          <Text style={styles.heroSub}>Bible School · TCCR</Text>
 
           {/* Continue card */}
-          <Pressable onPress={onContinue} style={styles.resume}>
-            <View style={styles.playWrap}>
-              <Play size={22} color={colors.accent} strokeWidth={2} />
+          {loading ? (
+            <View style={styles.resume}>
+              <ActivityIndicator color={colors.accent} />
             </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.resumeEyebrow}>CONTINUE LEARNING</Text>
-              <Text style={styles.resumeTitle} numberOfLines={1}>{LESSON.title}</Text>
-              <Text style={styles.resumeNum}>{LESSON.number}</Text>
-              <View style={{ marginTop: 6 }}>
-                <Progress pct={current.progress} onDark showLabel={false} />
+          ) : continueTitle ? (
+            <Pressable
+              onPress={() => continueEnrollment && onCourse(continueEnrollment.courseId)}
+              style={styles.resume}
+            >
+              <View style={styles.playWrap}>
+                <Play size={22} color={colors.accent} strokeWidth={2} />
               </View>
-            </View>
-          </Pressable>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.resumeEyebrow}>CONTINUE LEARNING</Text>
+                <Text style={styles.resumeTitle} numberOfLines={1}>{continueTitle}</Text>
+                <Text style={styles.resumeNum}>
+                  {continueProgress ? `${Math.round(continueProgress.completionPercent)}% complete` : 'In progress'}
+                </Text>
+                {continueProgress && (
+                  <View style={{ marginTop: 6 }}>
+                    <Progress pct={continueProgress.completionPercent} onDark showLabel={false} />
+                  </View>
+                )}
+              </View>
+            </Pressable>
+          ) : (
+            <Pressable onPress={() => onTabChange('bible')} style={styles.resume}>
+              <View style={styles.playWrap}>
+                <BookOpen size={22} color={colors.accent} strokeWidth={2} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.resumeEyebrow}>GET STARTED</Text>
+                <Text style={styles.resumeTitle}>Browse Bible School courses</Text>
+              </View>
+            </Pressable>
+          )}
         </SafeAreaView>
 
         <View style={styles.body}>
           {/* Stats */}
           <View style={styles.statsRow}>
-            <Stat icon="BookOpen" label="Enrolled"  value={profile.enrolled ?? 0} />
-            <Stat icon="Clock"    label="Hours"      value={profile.hours ?? 0} />
-            <Stat icon="Flame"    label="Day streak" value={profile.streak ?? 0} delta="+1" />
+            <Stat icon="BookOpen" label="Enrolled"  value={enrollments.length} />
+            <Stat icon="BookOpen" label="In Progress" value={inProgress.length} />
+            <Stat icon="BookOpen" label="Completed"
+              value={enrollments.filter((e) => {
+                const p = progressMap[e.courseId];
+                return p && p.completionPercent >= 100;
+              }).length}
+            />
           </View>
 
           {/* Cell group quick link */}
@@ -96,27 +184,36 @@ export function StudentHomeScreen({ onContinue, onCourse, onTabChange, onBell }:
               <Users size={18} color={colors.primary} />
             </View>
             <View style={styles.cellBody}>
-              <Text style={styles.cellTitle}>Care Cell — Mt Lavinia</Text>
-              <Text style={styles.cellSub}>Your cell group · Wed 7:00 PM</Text>
+              <Text style={styles.cellTitle}>My Cell Group</Text>
+              <Text style={styles.cellSub}>Tap to view your cell</Text>
             </View>
             <ChevronRight size={16} color={colors.bodyGreen} />
           </Pressable>
 
-          {/* In progress */}
-          <View style={{ gap: 12 }}>
-            <SectionHeader title="In progress" actionLabel="View all" onAction={() => onTabChange('bible')} />
-            <ScrollView
-              horizontal showsHorizontalScrollIndicator={false}
-              contentContainerStyle={{ gap: 12, paddingRight: 16 }}
-              style={{ marginHorizontal: -16, paddingHorizontal: 16 }}
-            >
-              {inProgress.map((c) => (
-                <View key={c.id} style={{ width: 220 }}>
-                  <CourseCard course={c} onPress={() => onCourse(c)} compact />
-                </View>
-              ))}
-            </ScrollView>
-          </View>
+          {/* In progress courses */}
+          {inProgress.length > 0 && (
+            <View style={{ gap: 12 }}>
+              <SectionHeader title="In progress" actionLabel="View all" onAction={() => onTabChange('bible')} />
+              {inProgress.slice(0, 3).map((e) => {
+                const p     = progressMap[e.courseId];
+                const title = titleMap[e.courseId] ?? 'Course';
+                return (
+                  <Pressable key={e.id} style={styles.courseRow} onPress={() => onCourse(e.courseId)}>
+                    <View style={styles.courseIco}>
+                      <BookOpen size={18} color={colors.primary} />
+                    </View>
+                    <View style={{ flex: 1, gap: 4 }}>
+                      <Text style={styles.courseTitle} numberOfLines={1}>{title}</Text>
+                      {p && (
+                        <Progress pct={p.completionPercent} showLabel={false} />
+                      )}
+                    </View>
+                    <ChevronRight size={14} color={colors.bodyGreen} />
+                  </Pressable>
+                );
+              })}
+            </View>
+          )}
 
           {/* Browse by track */}
           <View style={{ gap: 12 }}>
@@ -138,14 +235,23 @@ export function StudentHomeScreen({ onContinue, onCourse, onTabChange, onBell }:
           </View>
 
           {/* Recommended */}
-          <View style={{ gap: 12 }}>
-            <SectionHeader title="Recommended for you" actionLabel="View all" onAction={() => onTabChange('bible')} />
+          {recommended.length > 0 && (
             <View style={{ gap: 12 }}>
+              <SectionHeader title="Recommended for you" actionLabel="View all" onAction={() => onTabChange('bible')} />
               {recommended.map((c) => (
-                <RecCard key={c.id} course={c} onPress={() => onCourse(c)} />
+                <Pressable key={c.id} style={styles.courseRow} onPress={() => onCourse(c.id)}>
+                  <View style={styles.courseIco}>
+                    <BookOpen size={18} color={colors.primary} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.courseTitle} numberOfLines={1}>{c.title}</Text>
+                    <Text style={styles.courseSub} numberOfLines={1}>{c.description ?? ''}</Text>
+                  </View>
+                  <ChevronRight size={14} color={colors.bodyGreen} />
+                </Pressable>
               ))}
             </View>
-          </View>
+          )}
         </View>
       </ScrollView>
     </View>
@@ -174,7 +280,7 @@ const createStyles = (colors: Colors) => StyleSheet.create({
     marginTop: 16,
     backgroundColor: 'rgba(255,255,255,0.06)',
     borderColor: 'rgba(255,255,255,0.10)', borderWidth: 1,
-    borderRadius: 16, padding: 12,
+    borderRadius: 16, padding: 12, minHeight: 64,
     flexDirection: 'row', gap: 12, alignItems: 'center',
   },
   playWrap: {
@@ -185,10 +291,10 @@ const createStyles = (colors: Colors) => StyleSheet.create({
   resumeEyebrow: { fontSize: 10, color: colors.accent, fontWeight: '700', letterSpacing: 0.6 },
   resumeTitle:   { fontSize: 14, fontWeight: '700', color: colors.white, marginTop: 2 },
   resumeNum:     { fontSize: 11, color: 'rgba(255,255,255,0.6)', marginTop: 2 },
-  body:          { padding: 16, gap: 20, paddingBottom: 24 },
-  statsRow:      { flexDirection: 'row', gap: 8 },
 
-  // Cell group card
+  body:     { padding: 16, gap: 20, paddingBottom: 24 },
+  statsRow: { flexDirection: 'row', gap: 8 },
+
   cellCard: {
     flexDirection: 'row', alignItems: 'center', gap: 12,
     backgroundColor: colors.surface,
@@ -204,7 +310,20 @@ const createStyles = (colors: Colors) => StyleSheet.create({
   cellTitle: { fontSize: 14, fontWeight: '700', color: colors.primary },
   cellSub:   { fontSize: 12, color: colors.bodyGreen, marginTop: 2 },
 
-  // Tracks
+  courseRow: {
+    flexDirection: 'row', alignItems: 'center', gap: 12,
+    backgroundColor: colors.surface,
+    borderColor: colors.stroke, borderWidth: 1,
+    borderRadius: 14, padding: 12,
+  },
+  courseIco: {
+    width: 40, height: 40, borderRadius: 12,
+    backgroundColor: colors.lightGray,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  courseTitle: { fontSize: 13, fontWeight: '700', color: colors.primary },
+  courseSub:   { fontSize: 11, color: colors.bodyGreen },
+
   trackGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   trackItem: {
     width: '47%',

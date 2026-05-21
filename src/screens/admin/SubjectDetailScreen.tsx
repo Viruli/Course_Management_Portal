@@ -62,12 +62,13 @@ export function SubjectDetailScreen({ route, navigation }: Props) {
     navigation.navigate('LessonDetail', {
       semesterTitle,
       subjectTitle: subject.title,
+      subjectVideoId: subject.youtubeVideoId ?? null,
       lesson,
     });
   };
 
   return (
-    <ScreenContainer edges={['top']} bg={colors.surface2}>
+    <ScreenContainer edges={['top']} bg={colors.pageBg}>
       <AppBar
         title={subject.title}
         subtitle={semesterTitle}
@@ -152,7 +153,7 @@ export function SubjectDetailScreen({ route, navigation }: Props) {
                     {lesson.description ? (
                       <Text style={styles.lessonDesc} numberOfLines={1}>{lesson.description}</Text>
                     ) : null}
-                    {lesson.url ? (
+                    {(lesson.youtubeVideoId ?? lesson.url) ? (
                       <View style={styles.lessonMeta}>
                         <PlayCircle size={10} color={colors.error} />
                         <Text style={styles.lessonMetaText}>Video</Text>

@@ -40,8 +40,8 @@ export function MemberProfileScreen({ onBell, onEditProfile }: Props) {
 
   const role = useAppStore((s) => s.role);
   const roleLabel =
-    role === 'g12'    ? 'G12 Leader | TCCR' :
-    role === 'leader' ? 'Leader | TCCR'     :
+    role === 'g12'    ? 'Leader | TCCR' :
+    role === 'leader' ? 'Leader | TCCR' :
                         'Member · TCCR';
 
   const handleSignOut = async () => {
@@ -64,7 +64,7 @@ export function MemberProfileScreen({ onBell, onEditProfile }: Props) {
   ];
 
   return (
-    <ScreenContainer edges={['top']} bg={colors.surface2}>
+    <ScreenContainer edges={['top']} bg={colors.pageBg}>
       <AppBar
         title="Profile"
         trailing={

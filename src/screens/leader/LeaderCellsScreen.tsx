@@ -1,7 +1,8 @@
-import React from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
 import {
+  ArrowLeft,
   BarChart3,
   CheckCircle2,
   ChevronRight,
@@ -17,6 +18,11 @@ import { Button } from '../../components/Button';
 import { IconBtn } from '../../components/IconBtn';
 import { SectionHeader } from '../../components/SectionHeader';
 import { Tabs } from '../../components/Tabs';
+import { EmptyState } from '../../components/EmptyState';
+import { DebugPanel } from '../../components/DebugPanel';
+import { listMyCells, listAllCells, ApiCellGroup } from '../../services/cellGroups';
+import { ApiError } from '../../services/api';
+import { toast } from '../../store/uiStore';
 import { fullName, useProfileStore } from '../../store/profileStore';
 import type { Colors } from '../../theme/colors';
 import { useColors, useThemedStyles } from '../../theme/useThemedStyles';
@@ -39,17 +45,13 @@ const COVER_PALETTE: Record<string, { bg: string; fg: string }> = {
   lime:   { bg: '#E5F3CC', fg: '#152A24' },
 };
 
-const MY_CELLS = [
-  { id: 'mc1', name: 'Care Cell — Mt Lavinia', members: 12, kind: 'Care', last: 'Last report: May 14 · 11/12 present', color: 'mint' },
-  { id: 'mc2', name: 'G12 Youth — Dehiwala',    members: 8,  kind: 'G12',  last: 'Last report: May 9 · 7/8 present',   color: 'sand' },
-];
+const CELL_COLORS = ['mint', 'sand', 'sky', 'rose', 'purple', 'lime'];
+function cellColor(index: number) { return CELL_COLORS[index % CELL_COLORS.length]; }
 
-const OTHER_CELLS = [
-  { id: 'oc1', name: 'Outreach — Ratmalana N.',    leader: 'Tharushi J.', members: 15, kind: 'Outreach', color: 'sky'    },
-  { id: 'oc2', name: "Children's Cell — Angulana", leader: 'Anjali S.',   members: 22, kind: 'Children', color: 'rose'   },
-  { id: 'oc3', name: 'Care Cell — Moratuwa',       leader: 'Kasun B.',     members: 9,  kind: 'Care',     color: 'purple' },
-  { id: 'oc4', name: 'G12 Couples — Mt Lavinia',   leader: 'Nimal A.',     members: 6,  kind: 'G12',      color: 'lime'   },
-];
+// Newest first. createdAt is ISO 8601 so lexical compare matches chronological order.
+function sortByNewest(cells: ApiCellGroup[]): ApiCellGroup[] {
+  return [...cells].sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''));
+}
 
 const TREND_PATH      = 'M0 60 L40 55 L80 50 L120 40 L160 45 L200 35 L240 30 L280 25';
 const TREND_FILL_PATH = 'M0 60 L40 55 L80 50 L120 40 L160 45 L200 35 L240 30 L280 25 L280 80 L0 80 Z';
@@ -60,17 +62,51 @@ const TREND_POINTS: Array<[number, number]> = [
 export function LeaderCellsScreen({
   isG12, onOpenDashboard, onAddLeader, onCreateCell, onOpenMyCell, onOpenViewOnly,
 }: Props) {
-  const colors = useColors();
-  const styles = useThemedStyles(createStyles);
+  const colors  = useColors();
+  const styles  = useThemedStyles(createStyles);
   const profile = useProfileStore((s) => s.profiles.admin);
+
+  const [myCells,       setMyCells]       = useState<ApiCellGroup[]>([]);
+  const [otherCells,    setOtherCells]    = useState<ApiCellGroup[]>([]);
+  const [loading,       setLoading]       = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      setLoading(true);
+      const [mineResult, oversightResult] = await Promise.allSettled([
+        listMyCells(),
+        isG12 ? listAllCells() : Promise.resolve(null),
+      ]);
+      if (cancelled) return;
+      if (mineResult.status === 'fulfilled' && mineResult.value) {
+        const raw = mineResult.value.data as any;
+        const list: ApiCellGroup[] = Array.isArray(raw) ? raw : (raw?.items ?? raw?.cells ?? []);
+        setMyCells(sortByNewest(list));
+      } else if (mineResult.status === 'rejected') {
+        toast.error('Failed to load cells.');
+      }
+      if (oversightResult.status === 'fulfilled' && oversightResult.value) {
+        const raw = oversightResult.value.data as any;
+        const list: ApiCellGroup[] = Array.isArray(raw) ? raw : (raw?.items ?? raw?.cells ?? []);
+        setOtherCells(sortByNewest(list));
+      }
+      setLoading(false);
+    };
+    load();
+    return () => { cancelled = true; };
+  }, [isG12]);
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.pageBg }}>
       <SafeAreaView edges={['top']} style={{ backgroundColor: colors.surface }}>
         <View style={styles.appBar}>
+          <IconBtn onPress={onOpenDashboard}>
+            <ArrowLeft size={20} color={colors.primary} />
+          </IconBtn>
           <View style={{ flex: 1 }}>
             <Text style={styles.appBarTitle}>Cell Groups</Text>
-            <Text style={styles.appBarSub}>{isG12 ? 'G12 Leader' : 'Leader'} · {fullName(profile)}</Text>
+            <Text style={styles.appBarSub}>Leader · {fullName(profile)}</Text>
           </View>
           <IconBtn onPress={onOpenDashboard}>
             <BarChart3 size={18} color={colors.primary} />
@@ -80,27 +116,18 @@ export function LeaderCellsScreen({
           <Tabs
             active="cells"
             onChange={(id) => {
-              if (id === 'dash')    onOpenDashboard();
-              if (id === 'leaders') onAddLeader();
+              if (id === 'dash') onOpenDashboard();
             }}
-            items={
-              isG12
-                ? [
-                    { id: 'dash',    label: 'Dashboard' },
-                    { id: 'cells',   label: 'My cells',  count: MY_CELLS.length },
-                    { id: 'leaders', label: 'Leaders',   count: 6 },
-                  ]
-                : [
-                    { id: 'dash',    label: 'Dashboard' },
-                    { id: 'cells',   label: 'My cells',  count: MY_CELLS.length },
-                  ]
-            }
+            items={[
+              { id: 'dash',  label: 'Dashboard' },
+              { id: 'cells', label: 'My cells', count: myCells.length },
+            ]}
           />
         </View>
       </SafeAreaView>
 
       <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
-        {/* Hero card */}
+        {/* Hero card — stats remain mocked (analytics out of scope) */}
         <View style={styles.heroCard}>
           <View style={styles.heroGlow} pointerEvents="none" />
           <View style={styles.heroRow}>
@@ -111,7 +138,7 @@ export function LeaderCellsScreen({
             <Text style={styles.heroMonth}>May 2026</Text>
           </View>
           <Text style={styles.heroH}>
-            {MY_CELLS.length} cells · <Text style={{ color: colors.accent }}>34 souls</Text>
+            {myCells.length} cell{myCells.length !== 1 ? 's' : ''} · <Text style={{ color: colors.accent }}>34 souls</Text>
           </Text>
           <Text style={styles.heroLead}>8 meetings held · 91% average attendance.</Text>
           <View style={styles.heroStats}>
@@ -132,59 +159,74 @@ export function LeaderCellsScreen({
         <View style={styles.sectionHead}>
           <SectionHeader title="My cells" actionLabel="New cell" onAction={onCreateCell} />
         </View>
-        {MY_CELLS.map((c) => {
-          const cover = COVER_PALETTE[c.color] ?? COVER_PALETTE.mint;
-          return (
-            <Pressable key={c.id} style={styles.cellCard} onPress={() => onOpenMyCell(c.id)}>
-              <View style={[styles.cover, { backgroundColor: cover.bg, aspectRatio: 16 / 5 }]}>
-                <Users size={32} color={cover.fg} />
-              </View>
-              <View style={styles.cellBody}>
-                <View style={styles.pillRow}>
-                  <View style={styles.pill}><Text style={styles.pillText}>{c.kind}</Text></View>
-                  <View style={{ flex: 1 }} />
-                  <IconBtn size={30}><MoreHorizontal size={16} color={colors.primary} /></IconBtn>
+        {loading ? (
+          <ActivityIndicator color={colors.primary} style={{ marginTop: 16 }} />
+        ) : myCells.length === 0 ? (
+          <EmptyState icon="Users" title="No cells yet" body="Create your first cell to get started." />
+        ) : (
+          myCells.map((c, idx) => {
+            const cover = COVER_PALETTE[cellColor(idx)] ?? COVER_PALETTE.mint;
+            const lastText = c.reportCount > 0 ? `${c.reportCount} report${c.reportCount === 1 ? '' : 's'} filed` : 'No reports yet';
+            return (
+              <Pressable key={c.id} style={styles.cellCard} onPress={() => onOpenMyCell(c.id)}>
+                <View style={[styles.cover, { backgroundColor: cover.bg, aspectRatio: 16 / 5 }]}>
+                  <Users size={32} color={cover.fg} />
                 </View>
-                <Text style={styles.cellName}>{c.name}</Text>
-                <Text style={styles.muted}>{c.members} members</Text>
-                <View style={styles.lastBar}>
-                  <CheckCircle2 size={14} color={colors.successDeep} />
-                  <Text style={styles.lastBarText} numberOfLines={1}>{c.last}</Text>
-                </View>
-                <Button variant="secondary" size="sm" full onPress={() => onOpenMyCell(c.id)}>Open cell</Button>
-              </View>
-            </Pressable>
-          );
-        })}
-
-        {/* Other cells */}
-        <View style={styles.sectionHead}>
-          <SectionHeader title="Other cells" actionLabel="View only" />
-        </View>
-        {OTHER_CELLS.map((c) => {
-          const cover = COVER_PALETTE[c.color] ?? COVER_PALETTE.sky;
-          return (
-            <Pressable key={c.id} style={styles.cellCard} onPress={() => onOpenViewOnly(c.id)}>
-              <View style={[styles.cover, { backgroundColor: cover.bg, aspectRatio: 16 / 4 }]}>
-                <Users size={26} color={cover.fg} />
-                <View style={styles.coverChip}>
-                  <Eye size={10} color={colors.white} />
-                  <Text style={styles.coverChipText}>View</Text>
-                </View>
-              </View>
-              <View style={[styles.cellBody, { flexDirection: 'row', alignItems: 'center', gap: 10 }]}>
-                <View style={{ flex: 1, minWidth: 0 }}>
+                <View style={styles.cellBody}>
                   <View style={styles.pillRow}>
-                    <View style={styles.pill}><Text style={styles.pillText}>{c.kind}</Text></View>
+                    <View style={styles.pill}><Text style={styles.pillText}>{c.type}</Text></View>
+                    <View style={{ flex: 1 }} />
+                    <IconBtn size={30}><MoreHorizontal size={16} color={colors.primary} /></IconBtn>
                   </View>
                   <Text style={styles.cellName}>{c.name}</Text>
-                  <Text style={styles.muted}>Led by {c.leader} · {c.members} members</Text>
+                  <Text style={styles.muted}>{c.memberCount} members</Text>
+                  <View style={styles.lastBar}>
+                    <CheckCircle2 size={14} color={colors.successDeep} />
+                    <Text style={styles.lastBarText} numberOfLines={1}>{lastText}</Text>
+                  </View>
+                  <Button variant="secondary" size="sm" full onPress={() => onOpenMyCell(c.id)}>Open cell</Button>
                 </View>
-                <ChevronRight size={16} color={colors.bodyGreen} />
-              </View>
-            </Pressable>
-          );
-        })}
+              </Pressable>
+            );
+          })
+        )}
+
+        {/* Oversight cells (G12 only) */}
+        {isG12 && (
+          <>
+            <View style={styles.sectionHead}>
+              <SectionHeader title="Cells under you" actionLabel="View only" />
+            </View>
+            {otherCells.length === 0 ? (
+              <EmptyState icon="Eye" title="No oversight cells" body="Cells led by your leaders will appear here." />
+            ) : (
+              otherCells.map((c, idx) => {
+                const cover = COVER_PALETTE[cellColor(idx + 2)] ?? COVER_PALETTE.sky;
+                return (
+                  <Pressable key={c.id} style={styles.cellCard} onPress={() => onOpenViewOnly(c.id)}>
+                    <View style={[styles.cover, { backgroundColor: cover.bg, aspectRatio: 16 / 4 }]}>
+                      <Users size={26} color={cover.fg} />
+                      <View style={styles.coverChip}>
+                        <Eye size={10} color={colors.white} />
+                        <Text style={styles.coverChipText}>View</Text>
+                      </View>
+                    </View>
+                    <View style={[styles.cellBody, { flexDirection: 'row', alignItems: 'center', gap: 10 }]}>
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <View style={styles.pillRow}>
+                          <View style={styles.pill}><Text style={styles.pillText}>{c.type}</Text></View>
+                        </View>
+                        <Text style={styles.cellName}>{c.name}</Text>
+                        <Text style={styles.muted}>{c.memberCount} members</Text>
+                      </View>
+                      <ChevronRight size={16} color={colors.bodyGreen} />
+                    </View>
+                  </Pressable>
+                );
+              })
+            )}
+          </>
+        )}
 
         {/* Trend */}
         <View style={styles.sectionHead}>
@@ -209,6 +251,8 @@ export function LeaderCellsScreen({
             ))}
           </View>
         </View>
+
+        <DebugPanel tags={['cells.listMine', 'cells.listAll']} title="Cells debug" />
       </ScrollView>
     </View>
   );

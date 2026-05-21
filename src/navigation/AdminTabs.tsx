@@ -15,7 +15,8 @@ import { LessonDetailScreen } from '../screens/admin/LessonDetailScreen';
 import { LessonEditorScreen } from '../screens/admin/LessonEditorScreen';
 import { MoreScreen } from '../screens/admin/MoreScreen';
 import { AuditScreen } from '../screens/admin/AuditScreen';
-import { PromoteMemberScreen } from '../screens/admin/PromoteMemberScreen';
+import { AdminAddLeaderScreen } from '../screens/admin/AdminAddLeaderScreen';
+import { AddNewMemberScreen } from '../screens/admin/AddNewMemberScreen';
 import { UsersScreen } from '../screens/superadmin/UsersScreen';
 import { UserDetailScreen } from '../screens/superadmin/UserDetailScreen';
 import { NotificationsScreen } from '../screens/student/NotificationsScreen';
@@ -82,10 +83,10 @@ function AdminMain({ navigation }: any) {
   const goBell         = () => navigation.navigate('Notifications');
   const goAudit        = () => navigation.navigate('Audit');
   const goEditProfile  = () => navigation.navigate('EditProfile');
-  const goPromote      = (uid?: string) => navigation.navigate('PromoteMember', { uid });
+  const goLeaders      = () => navigation.navigate('AddLeader');
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.surface2 }}>
+    <View style={{ flex: 1, backgroundColor: colors.pageBg }}>
       <View style={{ flex: 1 }}>
         {tab === 'dashboard' && (
           <AdminDashboardScreen
@@ -107,6 +108,7 @@ function AdminMain({ navigation }: any) {
             onOpenAudit={goAudit}
             onOpenCourses={() => setTab('courses')}
             onOpenStudents={() => setTab('users')}
+            onOpenLeaders={goLeaders}
             onEditProfile={goEditProfile}
           />
         )}
@@ -136,12 +138,14 @@ export function AdminTabs() {
       <Stack.Screen name="LessonEditor"  component={LessonEditorScreen   as any} />
       <Stack.Screen name="Audit"         component={AuditScreen} />
       <Stack.Screen name="UserDetail"    component={UserDetailScreen     as any} />
-      <Stack.Screen name="PromoteMember">
-        {({ navigation, route }) => (
-          <PromoteMemberScreen
-            uid={(route.params as any)?.uid}
-            onBack={() => navigation.goBack()}
-          />
+      <Stack.Screen name="AddLeader">
+        {({ navigation }) => (
+          <AdminAddLeaderScreen onBack={() => navigation.goBack()} />
+        )}
+      </Stack.Screen>
+      <Stack.Screen name="AddNewMember">
+        {({ navigation }) => (
+          <AddNewMemberScreen onBack={() => navigation.goBack()} />
         )}
       </Stack.Screen>
       <Stack.Screen name="Notifications">

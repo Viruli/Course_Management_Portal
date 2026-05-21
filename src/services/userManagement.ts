@@ -7,6 +7,7 @@ export interface ApiUser {
   status:          'pending_approval' | 'approved' | 'rejected' | 'suspended';
   firstName:       string;
   lastName:        string;
+  phone?:          string | null;
   enrolledCourses: number;
   createdAt:       string;
 }
@@ -21,6 +22,7 @@ export interface ApiUserEnrollment {
 
 export interface ApiUserDetail extends ApiUser {
   profilePhotoUrl: string | null;
+  phone?:          string | null;
   enrollments:     ApiUserEnrollment[];
 }
 
@@ -58,10 +60,15 @@ export function suspendUser(
   uid: string,
   reason?: string,
 ): Promise<ApiResult<{ uid: string; status: string }>> {
-  const body = reason?.trim() ? { reason: reason.trim() } : {};
+  const trimmed = reason?.trim();
   return apiFetch(`/users/${uid}/suspend`, {
     method: 'POST',
-    body,
+    // Per API Reference v2.3.0 §4.5, the body shape is `{ "reason": "..." }`.
+    // The backend's schema validator rejects an empty `{}` (returns
+    // VALIDATION_ERROR "Request validation failed"), so when the admin
+    // doesn't supply a reason we send no body at all — same pattern as the
+    // reactivate endpoint.
+    body: trimmed ? { reason: trimmed } : undefined,
     tag:    'users.suspend',
   });
 }
@@ -73,5 +80,39 @@ export function reactivateUser(
     method: 'POST',
     tag:    'users.reactivate',
     // No body — must not send body for this endpoint
+  });
+}
+
+// ─── PATCH /users/:uid/roles — API Reference v2.3.0 §4.3 ─────────────────────
+// (See `patchUserRoles` below.) The same empty-body validation gotcha that
+// affected suspendUser also affects the suspend/reject endpoints in
+// adminManagement.ts, registrations.ts, and enrollments.ts — see those files.
+
+
+export interface PatchUserRolesBody {
+  add?:    string[];
+  remove?: string[];
+}
+
+export interface PatchUserRolesResult {
+  uid:   string;
+  roles: string[];
+}
+
+export function patchUserRoles(
+  uid:  string,
+  body: PatchUserRolesBody,
+): Promise<ApiResult<PatchUserRolesResult>> {
+  // Per API Reference v2.3.0 §4.3, the body shape is `{ "add": [...], "remove": [...] }`.
+  // The backend's schema validator requires BOTH keys to be present (returns
+  // VALIDATION_ERROR "Request validation failed" otherwise). Default any
+  // missing key to an empty array.
+  return apiFetch<PatchUserRolesResult>(`/users/${uid}/roles`, {
+    method: 'PATCH',
+    body: {
+      add:    body.add    ?? [],
+      remove: body.remove ?? [],
+    },
+    tag:    'users.patchRoles',
   });
 }
