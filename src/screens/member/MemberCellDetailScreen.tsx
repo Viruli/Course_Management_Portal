@@ -7,6 +7,7 @@ import { Avatar } from '../../components/Avatar';
 import { IconBtn } from '../../components/IconBtn';
 import { EmptyState } from '../../components/EmptyState';
 import { getCellById, getCellMembers, ApiCellGroup, ApiCellMember } from '../../services/cellGroups';
+import { listCellReports, getCellReport } from '../../services/cellReports';
 import { useProfileStore } from '../../store/profileStore';
 import { useMemberCache } from '../../store/memberCacheStore';
 import { ApiError } from '../../services/api';
@@ -105,7 +106,31 @@ export function MemberCellDetailScreen({ cellId, onBack }: Props) {
         }
       }
 
-      setInfoMap(map);
+      // 4. Extract names from cell report attendance records
+      // Attendance entries embed { userUid, name } — accessible to cell members
+      try {
+        const reportsRes = await listCellReports(cellId);
+        const raw = reportsRes.data as any;
+        const reportItems = Array.isArray(raw) ? raw : (raw?.items ?? []);
+        // Fetch last 3 report details in parallel for maximum name coverage
+        const recentIds: string[] = reportItems.slice(0, 3).map((r: any) => r.id).filter(Boolean);
+        const detailResults = await Promise.allSettled(
+          recentIds.map((id: string) => getCellReport(cellId, id))
+        );
+        for (const dr of detailResults) {
+          if (dr.status !== 'fulfilled') continue;
+          const attendance = dr.value.data.attendance ?? [];
+          for (const entry of attendance) {
+            if (entry.userUid && entry.name && !entry.isNew && !map[entry.userUid]) {
+              map[entry.userUid] = { name: entry.name, photoUrl: null };
+            }
+          }
+        }
+      } catch {
+        // Reports not accessible for this role — skip silently
+      }
+
+      setInfoMap({ ...map });
       setLoading(false);
     };
 
