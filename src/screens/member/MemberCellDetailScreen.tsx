@@ -1,13 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { ArrowLeft, ShieldCheck } from 'lucide-react-native';
+import { ArrowLeft, MapPin, ShieldCheck, Users } from 'lucide-react-native';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { AppBar } from '../../components/AppBar';
 import { Avatar } from '../../components/Avatar';
 import { IconBtn } from '../../components/IconBtn';
-import { Badge } from '../../components/Badge';
 import { EmptyState } from '../../components/EmptyState';
 import { getCellById, getCellMembers, ApiCellGroup, ApiCellMember } from '../../services/cellGroups';
+import { useProfileStore } from '../../store/profileStore';
 import { ApiError } from '../../services/api';
 import { toast } from '../../store/uiStore';
 import type { Colors } from '../../theme/colors';
@@ -18,9 +18,27 @@ interface Props {
   onBack:  () => void;
 }
 
+const CELL_TYPE_COLORS: Record<string, string> = {
+  care:     '#4ADE80',
+  g12:      '#FCD34D',
+  outreach: '#60A5FA',
+  children: '#F472B6',
+};
+
+function isUid(str: string): boolean {
+  // Firebase UIDs are long alphanumeric strings; treat ≥20 char non-spaced strings as UIDs
+  return str.length >= 20 && !/\s/.test(str);
+}
+
+function resolveName(displayName: string | undefined, uid: string): string {
+  if (!displayName || isUid(displayName)) return `Member ${uid.slice(0, 6)}…`;
+  return displayName;
+}
+
 export function MemberCellDetailScreen({ cellId, onBack }: Props) {
-  const colors = useColors();
-  const styles = useThemedStyles(createStyles);
+  const colors     = useColors();
+  const styles     = useThemedStyles(createStyles);
+  const apiProfile = useProfileStore((s) => s.apiProfile);
 
   const [cell,    setCell]    = useState<ApiCellGroup | null>(null);
   const [members, setMembers] = useState<ApiCellMember[]>([]);
@@ -46,11 +64,14 @@ export function MemberCellDetailScreen({ cellId, onBack }: Props) {
     return () => { cancelled = true; };
   }, [cellId]);
 
+  const typeColor  = CELL_TYPE_COLORS[cell?.type ?? ''] ?? '#9CA3AF';
+  const myUid      = apiProfile?.uid;
+
   return (
     <ScreenContainer edges={['top']} bg={colors.pageBg}>
       <AppBar
         title={cell?.name ?? 'Cell'}
-        subtitle={cell ? `${cell.type} · ${cell.memberCount} members` : ''}
+        subtitle={cell ? `${cell.type} · ${cell.area}` : ''}
         leading={<IconBtn onPress={onBack}><ArrowLeft size={20} color={colors.primary} /></IconBtn>}
       />
 
@@ -58,34 +79,87 @@ export function MemberCellDetailScreen({ cellId, onBack }: Props) {
         <ActivityIndicator color={colors.primary} style={{ marginTop: 40 }} />
       ) : (
         <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
-          <View style={styles.cover}>
-            <Text style={styles.coverText}>{cell?.type ?? 'Cell'}</Text>
+
+          {/* Cover banner */}
+          <View style={[styles.cover, { backgroundColor: typeColor }]}>
+            <Text style={styles.coverTitle}>{cell?.name}</Text>
+            <Text style={styles.coverSub}>{cell?.type?.toUpperCase()} CELL</Text>
           </View>
 
+          {/* Info cards */}
+          <View style={styles.infoRow}>
+            <View style={styles.infoTile}>
+              <Users size={16} color={colors.bodyGreen} />
+              <Text style={styles.infoVal}>{cell?.memberCount ?? members.length}</Text>
+              <Text style={styles.infoLbl}>Members</Text>
+            </View>
+            <View style={styles.infoTile}>
+              <MapPin size={16} color={colors.bodyGreen} />
+              <Text style={styles.infoVal} numberOfLines={1}>{cell?.area ?? '—'}</Text>
+              <Text style={styles.infoLbl}>Area</Text>
+            </View>
+          </View>
+
+          {/* Leader info */}
+          {(cell?.leaderName || cell?.leaderUid) && (
+            <View style={styles.leaderCard}>
+              <View style={styles.leaderLeft}>
+                <Avatar
+                  size={40}
+                  name={cell.leaderName ?? 'Leader'}
+                  variant="dark"
+                />
+                <View>
+                  <Text style={styles.leaderName}>{cell.leaderName ?? 'Cell Leader'}</Text>
+                  <Text style={styles.leaderRole}>Cell Leader</Text>
+                </View>
+              </View>
+              <View style={styles.leaderBadge}>
+                <ShieldCheck size={12} color={colors.primary} />
+                <Text style={styles.leaderBadgeText}>Leader</Text>
+              </View>
+            </View>
+          )}
+
+          {/* Members list */}
           <Text style={styles.sectionLabel}>Members ({members.length})</Text>
           {members.length === 0 ? (
             <EmptyState icon="Users" title="No members yet" body="Members will appear here once they've been added." />
           ) : (
             <View style={styles.card}>
               {members.map((m, i) => {
-                const name = m.displayName;
+                const name      = resolveName(m.displayName, m.uid);
+                const isLeader  = cell?.leaderUid === m.uid;
+                const isMe      = myUid && myUid === m.uid;
                 return (
                   <View
                     key={m.uid}
                     style={[styles.row, i < members.length - 1 && styles.rowBorder]}
                   >
-                    <Avatar size={40} name={name} variant="default" />
+                    <Avatar
+                      size={40}
+                      name={name}
+                      variant={isLeader ? 'dark' : 'default'}
+                    />
                     <View style={styles.grow}>
-                      <Text style={styles.memberName}>{name}</Text>
-                      <Text style={styles.memberRole}>Member</Text>
+                      <Text style={styles.memberName}>
+                        {name}{isMe ? '  (You)' : ''}
+                      </Text>
+                      <Text style={styles.memberRole}>
+                        {isLeader ? 'Cell Leader' : 'Member'}
+                      </Text>
                     </View>
-                    {false && (
-                      <View style={styles.leaderBadge}>
+                    {isLeader && (
+                      <View style={styles.badge}>
                         <ShieldCheck size={11} color={colors.primary} />
-                        <Text style={styles.leaderBadgeText}>Leader</Text>
+                        <Text style={styles.badgeText}>Leader</Text>
                       </View>
                     )}
-                    {null /* isNew not returned by this endpoint */}
+                    {isMe && !isLeader && (
+                      <View style={[styles.badge, styles.badgeYou]}>
+                        <Text style={styles.badgeYouText}>You</Text>
+                      </View>
+                    )}
                   </View>
                 );
               })}
@@ -98,28 +172,56 @@ export function MemberCellDetailScreen({ cellId, onBack }: Props) {
 }
 
 const createStyles = (colors: Colors) => StyleSheet.create({
-  body:        { padding: 16, gap: 14, paddingBottom: 100 },
+  body:  { padding: 16, gap: 14, paddingBottom: 100 },
+
   cover: {
-    height: 100, borderRadius: 16,
-    backgroundColor: colors.brand,
-    alignItems: 'center', justifyContent: 'center',
+    height: 110, borderRadius: 16,
+    alignItems: 'center', justifyContent: 'center', gap: 4,
   },
-  coverText:   { fontSize: 18, fontWeight: '700', color: colors.accent },
-  sectionLabel:{ fontSize: 11, fontWeight: '600', color: colors.muted, textTransform: 'uppercase', letterSpacing: 0.8 },
-  card: {
-    backgroundColor: colors.surface,
-    borderColor: colors.stroke, borderWidth: 1,
-    borderRadius: 16, overflow: 'hidden',
+  coverTitle: { fontSize: 20, fontWeight: '800', color: colors.brand, letterSpacing: -0.3 },
+  coverSub:   { fontSize: 11, fontWeight: '700', color: colors.brand, opacity: 0.6, letterSpacing: 1 },
+
+  infoRow: { flexDirection: 'row', gap: 10 },
+  infoTile: {
+    flex: 1, alignItems: 'center', gap: 4, padding: 14,
+    backgroundColor: colors.surface, borderColor: colors.stroke,
+    borderWidth: 1, borderRadius: 14,
   },
-  row:         { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12 },
-  rowBorder:   { borderBottomColor: colors.stroke2, borderBottomWidth: StyleSheet.hairlineWidth },
-  grow:        { flex: 1 },
-  memberName:  { fontSize: 14, fontWeight: '700', color: colors.primary },
-  memberRole:  { fontSize: 12, color: colors.bodyGreen, marginTop: 2 },
+  infoVal: { fontSize: 16, fontWeight: '700', color: colors.primary },
+  infoLbl: { fontSize: 11, color: colors.muted },
+
+  leaderCard: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    backgroundColor: colors.surface, borderColor: colors.stroke,
+    borderWidth: 1, borderRadius: 14, padding: 12,
+  },
+  leaderLeft:      { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  leaderName:      { fontSize: 14, fontWeight: '700', color: colors.primary },
+  leaderRole:      { fontSize: 12, color: colors.bodyGreen, marginTop: 2 },
   leaderBadge: {
     flexDirection: 'row', alignItems: 'center', gap: 4,
     paddingHorizontal: 8, paddingVertical: 3, borderRadius: 9999,
     backgroundColor: 'rgba(188,233,85,0.20)',
   },
   leaderBadgeText: { fontSize: 10, fontWeight: '700', color: colors.primary },
+
+  sectionLabel: { fontSize: 11, fontWeight: '600', color: colors.muted, textTransform: 'uppercase', letterSpacing: 0.8 },
+  card: {
+    backgroundColor: colors.surface, borderColor: colors.stroke,
+    borderWidth: 1, borderRadius: 16, overflow: 'hidden',
+  },
+  row:       { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12 },
+  rowBorder: { borderBottomColor: colors.stroke2, borderBottomWidth: StyleSheet.hairlineWidth },
+  grow:      { flex: 1 },
+  memberName:  { fontSize: 14, fontWeight: '700', color: colors.primary },
+  memberRole:  { fontSize: 12, color: colors.bodyGreen, marginTop: 2 },
+
+  badge: {
+    flexDirection: 'row', alignItems: 'center', gap: 4,
+    paddingHorizontal: 8, paddingVertical: 3, borderRadius: 9999,
+    backgroundColor: 'rgba(188,233,85,0.20)',
+  },
+  badgeText:    { fontSize: 10, fontWeight: '700', color: colors.primary },
+  badgeYou:     { backgroundColor: colors.infoBg },
+  badgeYouText: { fontSize: 10, fontWeight: '700', color: colors.info },
 });

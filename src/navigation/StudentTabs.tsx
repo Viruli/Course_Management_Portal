@@ -134,8 +134,11 @@ export function StudentTabs() {
 
       {/* Cell detail — shared with member */}
       <Stack.Screen name="CellDetail">
-        {({ navigation }) => (
-          <MemberCellDetailScreen onBack={() => navigation.goBack()} />
+        {({ navigation, route }) => (
+          <MemberCellDetailScreen
+            cellId={(route.params as any)?.cellId}
+            onBack={() => navigation.goBack()}
+          />
         )}
       </Stack.Screen>
 

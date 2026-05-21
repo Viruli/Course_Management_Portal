@@ -61,6 +61,7 @@ function MemberMain({ navigation }: any) {
             onGoToCells={() => setTab('cells')}
             onGoToBible={() => setTab('bible')}
             onTabChange={setTab}
+            onCellDetail={(id) => navigation.navigate('CellDetail', { cellId: id })}
           />
         )}
         {tab === 'cells' && (

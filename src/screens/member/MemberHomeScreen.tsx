@@ -1,6 +1,6 @@
 import React, { useCallback, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Bell, BookOpen, Users, ChevronRight, GraduationCap } from 'lucide-react-native';
+import { Bell, BookOpen, Users, ChevronRight, GraduationCap, MapPin } from 'lucide-react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { Avatar } from '../../components/Avatar';
@@ -17,9 +17,10 @@ interface Props {
   onGoToCells: () => void;
   onGoToBible: () => void;
   onTabChange: (tab: 'home' | 'cells' | 'bible' | 'profile') => void;
+  onCellDetail: (cellId: string) => void;
 }
 
-export function MemberHomeScreen({ onBell, onGoToCells, onGoToBible, onTabChange }: Props) {
+export function MemberHomeScreen({ onBell, onGoToCells, onGoToBible, onTabChange, onCellDetail }: Props) {
   const colors     = useColors();
   const styles     = useThemedStyles(createStyles);
   const apiProfile = useProfileStore((s) => s.apiProfile);
@@ -130,11 +131,23 @@ export function MemberHomeScreen({ onBell, onGoToCells, onGoToBible, onTabChange
               <Text style={styles.emptyText}>You haven't joined any cell groups yet.</Text>
             </View>
           ) : (
-            cells.map((c, i, arr) => (
-              <View key={c.id} style={[styles.cellCard, i < arr.length - 1 && { marginBottom: 8 }]}>
-                <Text style={styles.cellName}>{c.name}</Text>
-                <Text style={styles.cellSub}>{c.area} · {c.type} · {c.memberCount ?? 0} members</Text>
-              </View>
+            cells.map((c, i) => (
+              <Pressable key={c.id} style={[styles.cellCard, i < cells.length - 1 && { marginBottom: 8 }]} onPress={() => onCellDetail(c.id)}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <Text style={styles.cellName}>{c.name}</Text>
+                  <ChevronRight size={16} color={colors.bodyGreen} />
+                </View>
+                <View style={{ flexDirection: 'row', gap: 12, marginTop: 4 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                    <MapPin size={11} color={colors.muted} />
+                    <Text style={styles.cellSub}>{c.area}</Text>
+                  </View>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                    <Users size={11} color={colors.muted} />
+                    <Text style={styles.cellSub}>{c.memberCount ?? 0} members</Text>
+                  </View>
+                </View>
+              </Pressable>
             ))
           )}
         </View>
