@@ -8,6 +8,7 @@ import { IconBtn } from '../../components/IconBtn';
 import { EmptyState } from '../../components/EmptyState';
 import { getCellById, getCellMembers, ApiCellGroup, ApiCellMember } from '../../services/cellGroups';
 import { listCellReports, getCellReport } from '../../services/cellReports';
+import { listUsers } from '../../services/userManagement';
 import { useProfileStore } from '../../store/profileStore';
 import { useMemberCache } from '../../store/memberCacheStore';
 import { ApiError } from '../../services/api';
@@ -38,14 +39,17 @@ export function MemberCellDetailScreen({ cellId, onBack }: Props) {
   const apiProfile = useProfileStore((s) => s.apiProfile);
   const cacheGet   = useMemberCache((s) => s.get);
 
-  const [cell,    setCell]    = useState<ApiCellGroup | null>(null);
-  const [members, setMembers] = useState<ApiCellMember[]>([]);
-  const [infoMap, setInfoMap] = useState<Record<string, MemberInfo>>({});
-  const [loading, setLoading] = useState(true);
+  const [cell,       setCell]       = useState<ApiCellGroup | null>(null);
+  const [members,    setMembers]    = useState<ApiCellMember[]>([]);
+  const [infoMap,    setInfoMap]    = useState<Record<string, MemberInfo>>({});
+  const [loading,    setLoading]    = useState(true);
+  const [debugLines, setDebugLines] = useState<string[]>([]);
 
   useEffect(() => {
     if (!cellId) { setLoading(false); return; }
     let cancelled = false;
+
+    const log = (msg: string) => setDebugLines((p) => [...p.slice(-40), msg]);
 
     const load = async () => {
       const [cellRes, membersRes] = await Promise.allSettled([
@@ -61,6 +65,14 @@ export function MemberCellDetailScreen({ cellId, onBack }: Props) {
       if (cellRes.status === 'fulfilled') {
         loadedCell = cellRes.value.data;
         setCell(loadedCell);
+        // Log ALL raw fields so we can see what the backend actually returns
+        log(`RAW cell keys: ${Object.keys(loadedCell).join(', ')}`);
+        log(`leaderUid=${loadedCell.leaderUid} leaderName=${loadedCell.leaderName}`);
+        log(`g12LeaderUid=${loadedCell.g12LeaderUid} g12LeaderName=${loadedCell.g12LeaderName}`);
+        // Check for any other name-like fields the backend might use
+        const raw = loadedCell as any;
+        const nameFields = Object.keys(raw).filter(k => k.toLowerCase().includes('name') || k.toLowerCase().includes('leader'));
+        log(`Name/leader fields: ${JSON.stringify(nameFields.reduce((a: any, k) => { a[k] = raw[k]; return a; }, {}))}`);
       } else {
         const err = (cellRes as any).reason;
         if (err instanceof ApiError && err.code === 'CELL_NOT_FOUND') {
@@ -130,6 +142,34 @@ export function MemberCellDetailScreen({ cellId, onBack }: Props) {
         // Reports not accessible for this role — skip silently
       }
 
+      // 5. Try listUsers search for any still-unknown leader/member UIDs
+      // listUsers (GET /users?q=...) may have looser permissions than GET /users/:uid
+      const stillUnknown = [loadedCell?.leaderUid, loadedCell?.g12LeaderUid]
+        .filter((uid): uid is string => !!uid && !map[uid]);
+      if (stillUnknown.length > 0) {
+        const searchResults = await Promise.allSettled(
+          stillUnknown.map((uid) => listUsers({ q: uid }))
+        );
+        for (let i = 0; i < searchResults.length; i++) {
+          const r   = searchResults[i];
+          const uid = stillUnknown[i];
+          if (r.status === 'fulfilled') {
+            const raw2 = r.value.data as any;
+            const items = Array.isArray(raw2) ? raw2 : (raw2?.items ?? raw2?.users ?? []);
+            const match = items.find((u: any) => u.uid === uid);
+            if (match) {
+              const name = `${match.firstName ?? ''} ${match.lastName ?? ''}`.trim() || match.email;
+              map[uid] = { name, photoUrl: match.profilePhotoUrl ?? null };
+              log(`listUsers hit: ${uid} → ${name}`);
+            } else {
+              log(`listUsers OK but no match for ${uid} (got ${items.length} results)`);
+            }
+          } else {
+            log(`listUsers FAIL: ${uid} → ${(r as any).reason?.status} ${(r as any).reason?.code}`);
+          }
+        }
+      }
+
       setInfoMap({ ...map });
       setLoading(false);
     };
@@ -191,6 +231,16 @@ export function MemberCellDetailScreen({ cellId, onBack }: Props) {
               <Text style={styles.infoLbl}>Area</Text>
             </View>
           </View>
+
+          {/* Debug card */}
+          {debugLines.length > 0 && (
+            <View style={{ backgroundColor: '#0d1117', borderRadius: 10, padding: 10, gap: 2 }}>
+              <Text style={{ color: '#BCE955', fontSize: 10, fontWeight: '700', marginBottom: 4 }}>DEBUG</Text>
+              {debugLines.map((l, i) => (
+                <Text key={i} style={{ color: '#adbac7', fontSize: 9, fontFamily: 'monospace' }}>{l}</Text>
+              ))}
+            </View>
+          )}
 
           {/* Leader card */}
           {cell?.leaderUid && (
