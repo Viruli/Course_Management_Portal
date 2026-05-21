@@ -83,6 +83,27 @@ export function reactivateUser(
   });
 }
 
+// ─── POST /users — API Reference v2.3.0 §4.7 ────────────────────────────────
+// Create a new leader or G12 account. Roles: admin, super_admin.
+// G12 may receive 403 — handle gracefully in the caller.
+export interface CreateLeaderPayload {
+  firstName:       string;
+  lastName:        string;
+  email:           string;
+  initialPassword: string;
+  role:            'leader' | 'g12';
+}
+
+export function createLeaderUser(
+  payload: CreateLeaderPayload,
+): Promise<ApiResult<ApiUser>> {
+  return apiFetch<ApiUser>('/users', {
+    method: 'POST',
+    body:   payload,
+    tag:    'users.create',
+  });
+}
+
 // ─── PATCH /users/:uid/roles — API Reference v2.3.0 §4.3 ─────────────────────
 // (See `patchUserRoles` below.) The same empty-body validation gotcha that
 // affected suspendUser also affects the suspend/reject endpoints in

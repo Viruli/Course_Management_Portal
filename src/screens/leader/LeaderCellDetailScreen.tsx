@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import {
   ArrowLeft,
@@ -25,8 +26,10 @@ import { listCellReports, ApiCellReport } from '../../services/cellReports';
 import { getUserById, ApiUserDetail } from '../../services/userManagement';
 import { ApiError } from '../../services/api';
 import { toast } from '../../store/uiStore';
+import { useProfileStore } from '../../store/profileStore';
 import { SectionHeader } from '../../components/SectionHeader';
 import { DebugPanel } from '../../components/DebugPanel';
+import { useMemberCache } from '../../store/memberCacheStore';
 import type { Colors } from '../../theme/colors';
 import { useColors, useThemedStyles } from '../../theme/useThemedStyles';
 
@@ -44,15 +47,32 @@ export function LeaderCellDetailScreen({
   cellId, readOnly = false,
   onBack, onEdit, onAddMembers, onFillReport, onOpenReport,
 }: Props) {
-  const colors = useColors();
-  const styles = useThemedStyles(createStyles);
-  const [tab,        setTab]        = useState<'reports' | 'members'>('reports');
-  const [cell,       setCell]       = useState<ApiCellGroup | null>(null);
-  const [members,    setMembers]    = useState<ApiCellMember[]>([]);
-  const [reports,    setReports]    = useState<ApiCellReport[]>([]);
-  const [loading,    setLoading]    = useState(true);
+  const colors     = useColors();
+  const styles     = useThemedStyles(createStyles);
+  const apiProfile = useProfileStore((s) => s.apiProfile);
+
+  const [tab,         setTab]         = useState<'reports' | 'members'>('reports');
+  const [cell,        setCell]        = useState<ApiCellGroup | null>(null);
+  const [members,     setMembers]     = useState<ApiCellMember[]>([]);
+  const [reports,     setReports]     = useState<ApiCellReport[]>([]);
+  const [loading,     setLoading]     = useState(true);
   const [userDetails, setUserDetails] = useState<Record<string, ApiUserDetail>>({});
-  const [memberDebug, setMemberDebug] = useState<string>('loading…');
+  // Subscribe to full cache object so component re-renders when cache changes
+  const memberCache = useMemberCache((s) => s.cache);
+
+  // Seed current logged-in user into cache immediately (no API call needed)
+  useEffect(() => {
+    if (!apiProfile) return;
+    useMemberCache.getState().put({
+      uid:       apiProfile.uid,
+      firstName: apiProfile.firstName,
+      lastName:  apiProfile.lastName,
+      email:     apiProfile.email,
+      phone:     apiProfile.phone ?? null,
+      photoUrl:  apiProfile.profilePhotoUrl ?? null,
+      role:      'leader',
+    });
+  }, [apiProfile?.uid]);
 
   useEffect(() => {
     let cancelled = false;
@@ -79,54 +99,69 @@ export function LeaderCellDetailScreen({
         }
       }
 
-      // Extract members from the cell response — §13.4 embeds [{uid, displayName}]
       if (cellRes.status === 'fulfilled') {
         const cellData = cellRes.value.data as any;
         const rawMembers: any[] = cellData?.members ?? [];
 
-        const debugLines: string[] = [`cell.members count: ${rawMembers.length}`];
-        debugLines.push(`raw[0]: ${JSON.stringify(rawMembers[0] ?? 'empty')}`);
+        // ── Seed cache from cell-level embedded names ──────────────────────────────
+        // GET /cells/:id embeds leaderName + g12LeaderName — use them directly.
+        // Also check if the current logged-in user IS the leader/g12 (common case).
+        const cacheStore   = useMemberCache.getState();
+        const currentUser  = apiProfile;
 
-        // Normalise member shapes
+        const seedFromName = (uid: string, name: string | undefined | null, role: string) => {
+          if (!uid) return;
+          // If name is available from cell data, use it
+          if (name && name.trim()) {
+            const parts = name.trim().split(' ');
+            cacheStore.put({
+              uid,
+              firstName: parts[0] ?? name,
+              lastName:  parts.slice(1).join(' '),
+              email:     '',
+              role,
+            });
+            return;
+          }
+          // If the UID matches the logged-in user, use their profile
+          if (currentUser && currentUser.uid === uid) {
+            cacheStore.put({
+              uid,
+              firstName: currentUser.firstName,
+              lastName:  currentUser.lastName,
+              email:     currentUser.email,
+              phone:     currentUser.phone ?? null,
+              photoUrl:  currentUser.profilePhotoUrl ?? null,
+              role,
+            });
+          }
+        };
+
+        seedFromName(cellData.leaderUid,    cellData.leaderName,    'leader');
+        seedFromName(cellData.g12LeaderUid, cellData.g12LeaderName, 'g12');
+
+        // Normalise members array (backend may return plain UID strings or objects)
         const normalised: ApiCellMember[] = rawMembers.map((item: any) => {
           if (typeof item === 'string') return { uid: item, displayName: '' };
-          const displayName = item.displayName ?? item.name ??
+          const dn = item.displayName ?? item.name ??
             (item.firstName ? `${item.firstName} ${item.lastName ?? ''}`.trim() : '');
-          return { uid: item.uid ?? item.id ?? item.userId ?? '', displayName };
+          return { uid: item.uid ?? item.id ?? item.userId ?? '', displayName: dn };
         });
 
         setMembers(normalised);
 
-        // Fetch real user details for each member UID (name, phone, photo)
+        // Try getUserById for full details (works for admin; 403 silently ignored for leader/g12)
         const uids = normalised.map((m) => m.uid).filter(Boolean);
-        debugLines.push(`UIDs to fetch: ${uids.length}`);
-
         if (uids.length > 0) {
           const detailResults = await Promise.allSettled(uids.map((uid) => getUserById(uid)));
           if (!cancelled) {
             const map: Record<string, ApiUserDetail> = {};
-            let successCount = 0;
-            let failCount = 0;
-
             detailResults.forEach((res, i) => {
-              if (res.status === 'fulfilled') {
-                map[uids[i]] = res.value.data;
-                successCount++;
-                debugLines.push(`✓ ${uids[i].slice(0, 8)}: ${res.value.data.firstName} ${res.value.data.lastName} | phone: ${res.value.data.phone ?? 'none'}`);
-              } else {
-                failCount++;
-                const err = (res as any).reason;
-                const code = err?.code ?? err?.status ?? 'unknown';
-                debugLines.push(`✗ ${uids[i].slice(0, 8)}: ${code} — ${err?.message ?? 'failed'}`);
-              }
+              if (res.status === 'fulfilled') map[uids[i]] = res.value.data;
             });
-
-            debugLines.push(`Result: ${successCount} ok / ${failCount} failed`);
             setUserDetails(map);
           }
         }
-
-        if (!cancelled) setMemberDebug(debugLines.join('\n'));
       }
 
       if (!cancelled) setLoading(false);
@@ -134,6 +169,18 @@ export function LeaderCellDetailScreen({
     load();
     return () => { cancelled = true; };
   }, [cellId]);
+
+  // Refetch reports every time this screen gains focus (e.g. after submitting a report
+  // from LeaderReportFormScreen → back → reports tab should show the new report)
+  useFocusEffect(
+    useCallback(() => {
+      if (!cellId) return;
+      listCellReports(cellId).then((r) => {
+        const raw = r.data as any;
+        setReports(Array.isArray(raw) ? raw : (raw?.items ?? raw?.reports ?? []));
+      }).catch(() => {});
+    }, [cellId]),
+  );
 
   return (
     <ScreenContainer edges={['top']} bg={colors.pageBg}>
@@ -213,16 +260,6 @@ export function LeaderCellDetailScreen({
 
           {tab === 'members' && (
             <>
-              {/* ── DEBUG — remove after testing ─────────────────────────── */}
-              <View style={{ backgroundColor: '#0d1117', borderRadius: 10, padding: 10, marginBottom: 8 }}>
-                <Text style={{ fontSize: 9, fontWeight: '700', color: '#BCE955', letterSpacing: 0.6, marginBottom: 4 }}>MEMBER DEBUG</Text>
-                {memberDebug.split('\n').map((line, i) => (
-                  <Text key={i} style={{ fontSize: 9, color: '#8b949e', fontFamily: 'monospace' }}>{line}</Text>
-                ))}
-              </View>
-              <DebugPanel tags={['users.getById']} title="User details debug" />
-              {/* ─────────────────────────────────────────────────────────── */}
-
               {!readOnly && (
                 <SectionHeader
                   title={`${members.length} member${members.length !== 1 ? 's' : ''}`}
@@ -240,18 +277,29 @@ export function LeaderCellDetailScreen({
               ) : (
                 <View style={styles.listCard}>
                   {members.map((m, i) => {
-                    const detail   = userDetails[m.uid];
-                    // Name priority: getUserById result → displayName from cell → 'Member'
-                    const fullName = detail
-                      ? `${detail.firstName} ${detail.lastName}`.trim()
-                      : (m.displayName && m.displayName.trim().length > 0)
-                        ? m.displayName.trim()
+                    const detail   = userDetails[m.uid];    // getUserById — works for admin
+                    const cached   = memberCache[m.uid];   // local cache — populated during add-members
+
+                    // Full name: getUserById → cache → embedded displayName → 'Unknown'
+                    const firstName = detail?.firstName ?? cached?.firstName ?? '';
+                    const lastName  = detail?.lastName  ?? cached?.lastName  ?? '';
+                    const fullName  = (firstName || lastName)
+                      ? `${firstName} ${lastName}`.trim()
+                      : (m.displayName?.trim() || 'Unknown');
+
+                    const photoUri  = detail?.profilePhotoUrl ?? cached?.photoUrl ?? undefined;
+                    const phone     = detail?.phone  ?? cached?.phone  ?? null;
+                    const role      = detail?.role   ?? cached?.role   ?? null;
+                    const isLeader  = cell?.leaderUid === m.uid;
+                    const keyProp   = (m.uid?.length > 0) ? m.uid : `member-idx-${i}`;
+
+                    // Role label: leader badge, cached role, or 'Member'
+                    const roleLabel = isLeader
+                      ? 'Cell leader'
+                      : role
+                        ? role.charAt(0).toUpperCase() + role.slice(1).toLowerCase()
                         : 'Member';
-                    const photoUri = detail?.profilePhotoUrl ?? undefined;
-                    const phone    = detail?.phone ?? null;
-                    const isLeader = cell?.leaderUid === m.uid;
-                    // Safe unique key — never show empty string key
-                    const keyProp  = (m.uid && m.uid.length > 0) ? m.uid : `member-idx-${i}`;
+
                     return (
                       <View
                         key={keyProp}
@@ -265,13 +313,11 @@ export function LeaderCellDetailScreen({
                         />
                         <View style={styles.grow}>
                           <Text style={styles.cardTitle}>{fullName}</Text>
-                          <Text style={styles.muted}>
-                            {phone
-                              ? phone
-                              : isLeader
-                                ? 'Cell leader'
-                                : 'Member'}
-                          </Text>
+                          {phone ? (
+                            <Text style={styles.muted}>{phone}</Text>
+                          ) : (
+                            <Text style={styles.muted}>{roleLabel}</Text>
+                          )}
                         </View>
                         {isLeader && (
                           <View style={styles.leaderBadge}>

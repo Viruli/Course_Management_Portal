@@ -114,11 +114,6 @@ export function LeaderEditCellScreen({ cellId, onBack, onSave }: Props) {
       <AppBar
         title="Edit cell"
         leading={<IconBtn onPress={onBack}><ArrowLeft size={20} color={colors.primary} /></IconBtn>}
-        trailing={
-          <Pressable onPress={onBack} hitSlop={8}>
-            <Text style={styles.cancelTrailing}>Cancel</Text>
-          </Pressable>
-        }
       />
 
       <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
@@ -200,10 +195,10 @@ export function LeaderEditCellScreen({ cellId, onBack, onSave }: Props) {
       </ScrollView>
 
       <View style={styles.footer}>
-        <Button variant="secondary" full onPress={onBack}>Cancel</Button>
+        <Button variant="secondary" style={{ flex: 1 }} onPress={onBack}>Cancel</Button>
         <Button
           variant="primary"
-          full
+          style={{ flex: 1 }}
           leftIcon={<Check size={16} color={colors.white} />}
           disabled={saving || !canSave}
           onPress={handleSave}
