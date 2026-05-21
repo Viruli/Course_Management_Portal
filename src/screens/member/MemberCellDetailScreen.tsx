@@ -153,11 +153,11 @@ export function MemberCellDetailScreen({ cellId, onBack }: Props) {
   const typeColor = CELL_TYPE_COLORS[cell?.type ?? ''] ?? '#9CA3AF';
   const myUid     = apiProfile?.uid;
 
-  // Resolved leader name: embedded field → infoMap → fallback
+  // Resolved leader name: embedded field → infoMap (from attendance/cache) → fallback
   const leaderName =
     cell?.leaderName ||
-    (cell?.leaderUid && infoMap[cell.leaderUid]?.name) ||
-    null;
+    (cell?.leaderUid ? infoMap[cell.leaderUid]?.name : undefined) ||
+    'Cell Leader';
 
   return (
     <ScreenContainer edges={['top']} bg={colors.pageBg}>
@@ -192,8 +192,8 @@ export function MemberCellDetailScreen({ cellId, onBack }: Props) {
             </View>
           </View>
 
-          {/* Leader card — only shown when we have a name */}
-          {leaderName && (
+          {/* Leader card */}
+          {cell?.leaderUid && (
             <View style={styles.leaderCard}>
               <View style={styles.leaderLeft}>
                 <Avatar
@@ -239,7 +239,9 @@ export function MemberCellDetailScreen({ cellId, onBack }: Props) {
                       <Text style={styles.memberName}>
                         {isMe
                           ? `${apiProfile?.firstName} ${apiProfile?.lastName}`.trim()
-                          : info.name}
+                          : isLeader
+                            ? leaderName
+                            : info.name}
                         {isMe ? '  (You)' : ''}
                       </Text>
                       <Text style={styles.memberRoleLbl}>
