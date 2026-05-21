@@ -115,7 +115,11 @@ export function CourseBuilderScreen({ route, navigation }: Props) {
               id:          l.id,
               title:       l.title ?? '',
               description: l.description ?? '',
-              url:         l.url ?? '',
+              // Spec §9.5: video lives in `youtubeVideoId` (raw 11-char ID).
+              // Legacy `url` field is kept as a fallback for backends still in
+              // transition. The local builder field stores whichever the API
+              // gave us — `extractYoutubeId` handles both bare IDs and URLs.
+              url:         l.youtubeVideoId ?? l.url ?? '',
               attachments: [],
             })),
           };
