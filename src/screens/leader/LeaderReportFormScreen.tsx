@@ -7,7 +7,6 @@ import {
   CheckCircle2,
   ChevronDown,
   Plus,
-  Send,
   UserPlus,
   X,
   Zap,
@@ -188,7 +187,6 @@ export function LeaderReportFormScreen({ cellId, onBack, onSubmit }: Props) {
         title="Cell report"
         subtitle={didMeet ? 'Care Cell — Mt Lavinia · today' : 'No-meet report · Mt Lavinia · today'}
         leading={<IconBtn onPress={onBack}><ArrowLeft size={20} color={colors.primary} /></IconBtn>}
-        trailing={<Text style={styles.saveDraft}>Save draft</Text>}
       />
 
       <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
@@ -485,17 +483,18 @@ export function LeaderReportFormScreen({ cellId, onBack, onSubmit }: Props) {
       )}
 
       <View style={styles.footer}>
+        <Button variant="secondary" full onPress={onBack}>Cancel</Button>
         <Button variant="secondary" full onPress={() => {
           if (cellId) saveCellReportDraft(cellId, { met, where, language, cellType, satisfaction, visitors }).catch(() => {});
           toast.success('Draft saved.');
-        }}>Save draft</Button>
+        }}>Save to Draft</Button>
         <Button
           variant="primary" full
-          leftIcon={<Send size={16} color={colors.white} />}
+          leftIcon={<Check size={16} color={colors.white} />}
           disabled={submitting}
           onPress={() => handleSubmitReport(false)}
         >
-          {submitting ? 'Submitting…' : didMeet ? 'Submit report' : 'Submit no-meet report'}
+          {submitting ? 'Saving…' : 'Save'}
         </Button>
       </View>
 
@@ -551,7 +550,6 @@ function Selector({ value }: { value: string }) {
 
 const createStyles = (colors: Colors) => StyleSheet.create({
   body:       { padding: 16, paddingBottom: 130 },
-  saveDraft:  { fontSize: 12, fontWeight: '700', color: colors.bodyGreen, paddingHorizontal: 6 },
 
   tipCard: {
     flexDirection: 'row', alignItems: 'center', gap: 10,

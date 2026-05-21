@@ -152,6 +152,28 @@ export function LeaderAddMembersScreen({ cellId, onBack, onDone }: Props) {
           </View>
         )}
 
+        {/* Selected list — shown ABOVE search results so freshly-added members
+            are immediately visible without scrolling. */}
+        {selected.length > 0 && (
+          <>
+            <View style={styles.sectionHead}>
+              <SectionHeader title={`Selected (${selected.length})`} />
+            </View>
+            {selected.map((m) => (
+              <View key={m.uid} style={styles.selectedRow}>
+                <Avatar size={28} name={m.name} variant="lime" />
+                <View style={styles.grow}>
+                  <Text style={styles.memberName}>{m.name}</Text>
+                  <Text style={styles.muted}>{m.email}</Text>
+                </View>
+                <Pressable onPress={() => removeMember(m.uid)} style={styles.xBtn}>
+                  <X size={13} color={colors.bodyGreen} strokeWidth={2.5} />
+                </Pressable>
+              </View>
+            ))}
+          </>
+        )}
+
         {/* Search results */}
         {results.length > 0 && (
           <>
@@ -200,27 +222,6 @@ export function LeaderAddMembersScreen({ cellId, onBack, onDone }: Props) {
               Type a name or email above to find a TCCR member to add to this cell.
             </Text>
           </View>
-        )}
-
-        {/* Selected list */}
-        {selected.length > 0 && (
-          <>
-            <View style={styles.sectionHead}>
-              <SectionHeader title={`Selected (${selected.length})`} />
-            </View>
-            {selected.map((m) => (
-              <View key={m.uid} style={styles.selectedRow}>
-                <Avatar size={28} name={m.name} variant="lime" />
-                <View style={styles.grow}>
-                  <Text style={styles.memberName}>{m.name}</Text>
-                  <Text style={styles.muted}>{m.email}</Text>
-                </View>
-                <Pressable onPress={() => removeMember(m.uid)} style={styles.xBtn}>
-                  <X size={13} color={colors.bodyGreen} strokeWidth={2.5} />
-                </Pressable>
-              </View>
-            ))}
-          </>
         )}
 
         <DebugPanel tags={['users.list', 'cells.addMembers']} title="Add members debug" />

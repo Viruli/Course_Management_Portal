@@ -114,11 +114,6 @@ export function LeaderEditCellScreen({ cellId, onBack, onSave }: Props) {
       <AppBar
         title="Edit cell"
         leading={<IconBtn onPress={onBack}><ArrowLeft size={20} color={colors.primary} /></IconBtn>}
-        trailing={
-          <Pressable onPress={onBack} hitSlop={8}>
-            <Text style={styles.cancelTrailing}>Cancel</Text>
-          </Pressable>
-        }
       />
 
       <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
@@ -177,6 +172,20 @@ export function LeaderEditCellScreen({ cellId, onBack, onSave }: Props) {
           </View>
         </Field>
 
+        {/* Inline actions */}
+        <View style={styles.actionsRow}>
+          <Button variant="secondary" style={styles.actionBtn} onPress={onBack}>Cancel</Button>
+          <Button
+            variant="primary"
+            style={styles.actionBtn}
+            leftIcon={<Check size={16} color={colors.white} />}
+            disabled={saving || !canSave}
+            onPress={handleSave}
+          >
+            {saving ? 'Saving…' : 'Save changes'}
+          </Button>
+        </View>
+
         {/* Danger zone */}
         <View style={styles.sectionHead}>
           <Text style={styles.sectionLabel}>Danger zone</Text>
@@ -198,19 +207,6 @@ export function LeaderEditCellScreen({ cellId, onBack, onSave }: Props) {
 
         <DebugPanel tags={['cells.getById', 'cells.update', 'cells.archive']} title="Edit cell debug" />
       </ScrollView>
-
-      <View style={styles.footer}>
-        <Button variant="secondary" full onPress={onBack}>Cancel</Button>
-        <Button
-          variant="primary"
-          full
-          leftIcon={<Check size={16} color={colors.white} />}
-          disabled={saving || !canSave}
-          onPress={handleSave}
-        >
-          {saving ? 'Saving…' : 'Save changes'}
-        </Button>
-      </View>
     </ScreenContainer>
   );
 }
@@ -227,10 +223,15 @@ function Field({ label, hint, children }: { label?: string; hint?: string; child
 }
 
 const createStyles = (colors: Colors) => StyleSheet.create({
-  body:           { padding: 16, paddingBottom: 130 },
+  body:           { padding: 16, paddingBottom: 32 },
   sectionHead:    { marginTop: 6, marginBottom: 8 },
   sectionLabel:   { fontSize: 11, fontWeight: '700', color: colors.bodyGreen, letterSpacing: 0.6, textTransform: 'uppercase' },
-  cancelTrailing: { fontSize: 12, fontWeight: '700', color: colors.bodyGreen, paddingHorizontal: 6 },
+
+  actionsRow: {
+    flexDirection: 'row', justifyContent: 'center', gap: 10,
+    marginTop: 4, marginBottom: 18,
+  },
+  actionBtn: { minWidth: 140 },
 
   inputWrap: {
     flexDirection: 'row', alignItems: 'center', gap: 8,
@@ -268,11 +269,4 @@ const createStyles = (colors: Colors) => StyleSheet.create({
     borderRadius: 9999, alignItems: 'center', justifyContent: 'center',
   },
   dangerBtnText: { color: colors.white, fontSize: 13, fontWeight: '700' },
-
-  footer: {
-    flexDirection: 'row', gap: 8,
-    paddingHorizontal: 16, paddingVertical: 12,
-    backgroundColor: colors.surface,
-    borderTopColor: colors.stroke, borderTopWidth: StyleSheet.hairlineWidth,
-  },
 });
