@@ -32,6 +32,7 @@ interface Props {
       subject:       any;
       semesterTitle: string;
       batchId?:      string;
+      isEnrolled?:   boolean;
     };
   };
   navigation: any;
@@ -72,7 +73,7 @@ export function StudentSubjectScreen({ route, navigation }: Props) {
   const colors = useColors();
   const styles = useThemedStyles(createStyles);
 
-  const { subject, semesterTitle, batchId } = route.params;
+  const { subject, semesterTitle, batchId, isEnrolled = false } = route.params;
 
   const [lessons,       setLessons]       = useState<ApiLesson[]>([]);
   const [progress,      setProgress]      = useState<ApiSubjectProgress | null>(null);
@@ -155,6 +156,7 @@ export function StudentSubjectScreen({ route, navigation }: Props) {
   const nextLesson = lessons[resumeIndex];
 
   const handleLessonPress = (lesson: ApiLesson, idx: number) => {
+    if (!isEnrolled) { toast.error('Enroll in this course to access lessons.'); return; }
     navigation.navigate('LessonPlayer', {
       lesson,
       lessonIndex:  idx,
@@ -169,6 +171,7 @@ export function StudentSubjectScreen({ route, navigation }: Props) {
   };
 
   const handleDownload = async (attachmentId: string) => {
+    if (!isEnrolled) { toast.error('Enroll in this course to access attachments.'); return; }
     setDownloadingId(attachmentId);
     try {
       const res = await getAttachmentDownloadUrl(attachmentId);
@@ -349,7 +352,7 @@ export function StudentSubjectScreen({ route, navigation }: Props) {
       </ScrollView>
 
       {/* Sticky bottom bar — continue button */}
-      {!loading && nextLesson && lessons.length > 0 && (
+      {!loading && nextLesson && lessons.length > 0 && isEnrolled && (
         <View style={styles.stickyBar}>
           <Button
             full

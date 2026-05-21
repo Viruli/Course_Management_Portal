@@ -157,7 +157,7 @@ export function StudentTabs() {
               onPlay={(lastSubjectId) => navigation.navigate('LessonPlayer', { courseId: cId, batchId: bId, subjectId: lastSubjectId })}
               onEnrol={(courseTitle) => navigation.navigate('BatchSelect', { courseId: cId ?? '', courseTitle })}
               onSubject={(subject, semesterTitle, subBatchId) =>
-                navigation.navigate('SubjectDetail', { subject, semesterTitle, batchId: subBatchId ?? bId })
+                navigation.navigate('SubjectDetail', { subject, semesterTitle, batchId: subBatchId ?? bId, isEnrolled: params.isEnrolled ?? false })
               }
             />
           );
