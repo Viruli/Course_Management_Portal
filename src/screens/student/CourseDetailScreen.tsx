@@ -1,472 +1,573 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import {
-  ArrowLeft, Bookmark, Share2, Star,
-  Video, Clock, FileText, Award, Check, CheckCircle, PlayCircle,
-  Plus, Play, ChevronDown, ChevronUp, ChevronRight, GraduationCap, BookOpen, Paperclip, TvMinimalPlay,
-  CalendarDays, Lock,
+  ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View,
+} from 'react-native';
+import {
+  ArrowLeft, BookOpen, CalendarDays, Check, CheckCircle,
+  ChevronDown, ChevronRight, ChevronUp, GraduationCap,
+  Lock, Paperclip, Play, PlayCircle, Plus, TvMinimalPlay,
 } from 'lucide-react-native';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { AppBar } from '../../components/AppBar';
 import { IconBtn } from '../../components/IconBtn';
-import { Avatar } from '../../components/Avatar';
 import { Tabs } from '../../components/Tabs';
-import { CourseCover } from '../../components/CourseCover';
 import { Button } from '../../components/Button';
-import { toast } from '../../store/uiStore';
+import { EmptyState } from '../../components/EmptyState';
+import { DebugPanel } from '../../components/DebugPanel';
 import { getCourseById, ApiCourseDetail } from '../../services/courses';
+import { getCourseProgress } from '../../services/progress';
 import { listLessons, ApiLesson } from '../../services/subjects';
-import { listMyEnrollments, ApiEnrollment } from '../../services/studentEnrollments';
+import {
+  listMyEnrollments, ApiEnrollment, enrollmentStatus,
+} from '../../services/studentEnrollments';
 import { ApiError } from '../../services/api';
+import { toast } from '../../store/uiStore';
 import type { Colors } from '../../theme/colors';
 import { useColors, useThemedStyles } from '../../theme/useThemedStyles';
-import type { Course, BuilderSemester, BuilderLesson } from '../../data/types';
 
 interface Props {
-  courseId?: string;
-  course?: Course;
-  batch?: string;        // batch name — displayed to user
-  batchId?: string;      // batch ID — threaded into progress API calls
-  onBack: () => void;
-  onPlay: () => void;
-  onEnrol: () => void;
-  onSubject?: (subject: any, semesterTitle: string, batchId?: string) => void;
+  courseId?:   string;
+  batchId?:    string;
+  onBack:      () => void;
+  onPlay:      (lastSubjectId?: string) => void;
+  onEnrol:     (courseTitle: string) => void;
+  onSubject?:  (subject: any, semesterTitle: string, batchId?: string) => void;
   isEnrolled?: boolean;
 }
 
-export function CourseDetailScreen({ courseId, course, batch, batchId, onBack, onPlay, onEnrol, onSubject, isEnrolled }: Props) {
+export function CourseDetailScreen({
+  courseId, batchId, onBack, onPlay, onEnrol, onSubject, isEnrolled,
+}: Props) {
   const colors = useColors();
   const styles = useThemedStyles(createStyles);
-  const [tab,        setTab]        = useState('overview');
-  const [bookmarked, setBookmarked] = useState(false);
-  const [apiCourse,  setApiCourse]  = useState<ApiCourseDetail | null>(null);
-  const [enrolment,  setEnrolment]  = useState<ApiEnrollment | null>(null);
-  const [lessonsMap, setLessonsMap] = useState<Record<string, ApiLesson[]>>({});
 
-  // Fetch course detail + per-subject lessons
+  const [tab,            setTab]            = useState<'overview' | 'curriculum'>('overview');
+  const [apiCourse,      setApiCourse]      = useState<ApiCourseDetail | null>(null);
+  const [enrolment,      setEnrolment]      = useState<ApiEnrollment | null>(null);
+  const [lessonsMap,     setLessonsMap]     = useState<Record<string, ApiLesson[]>>({});
+  const [loading,        setLoading]        = useState(true);
+  const [courseProgress, setCourseProgress] = useState<any>(null);
+
+  // Fetch course + lessons
   useEffect(() => {
-    if (!courseId) return;
+    if (!courseId) { setLoading(false); return; }
     let cancelled = false;
-    getCourseById(courseId).then(async (r) => {
-      if (cancelled) return;
-      setApiCourse(r.data);
-      const sems: any[] = Array.isArray((r.data as any).semesters) ? (r.data as any).semesters : [];
-      const allSubjects = sems.flatMap((s: any) => s.subjects ?? []);
-      const results = await Promise.allSettled(
-        allSubjects.map((sub: any) => listLessons(sub.id)),
-      );
-      if (cancelled) return;
-      const map: Record<string, ApiLesson[]> = {};
-      allSubjects.forEach((sub: any, idx: number) => {
-        const r2 = results[idx];
-        map[sub.id] = r2.status === 'fulfilled' ? (r2.value.data ?? []) : [];
-      });
-      setLessonsMap(map);
-    }).catch((err) => {
-      if (!cancelled) {
-        if (err instanceof ApiError && err.code === 'COURSE_NOT_FOUND') {
-          toast.error('This course is no longer available.');
-        } else {
-          toast.error('Failed to load course details.');
+    const load = async () => {
+      setLoading(true);
+      try {
+        const r = await getCourseById(courseId);
+        if (cancelled) return;
+        setApiCourse(r.data);
+
+        const sems: any[] = Array.isArray((r.data as any).semesters)
+          ? (r.data as any).semesters : [];
+        const allSubjects = sems.flatMap((s: any) => s.subjects ?? []);
+
+        const results = await Promise.allSettled(
+          allSubjects.map((sub: any) => listLessons(sub.id)),
+        );
+        if (cancelled) return;
+        const map: Record<string, ApiLesson[]> = {};
+        allSubjects.forEach((sub: any, idx: number) => {
+          const res = results[idx];
+          const raw = res.status === 'fulfilled' ? (res.value.data as any) : [];
+          map[sub.id] = Array.isArray(raw) ? raw : (raw?.items ?? []);
+        });
+        setLessonsMap(map);
+      } catch (err) {
+        if (!cancelled) {
+          if (err instanceof ApiError && err.code === 'COURSE_NOT_FOUND') {
+            toast.error('This course is no longer available.');
+            onBack();
+          } else {
+            toast.error('Failed to load course details.');
+          }
         }
+      } finally {
+        if (!cancelled) setLoading(false);
       }
-    });
+    };
+    load();
     return () => { cancelled = true; };
   }, [courseId]);
 
-  // Fetch real enrollment state for this course
+  // Fetch enrollment state
   useEffect(() => {
     if (!courseId) return;
     let cancelled = false;
-    listMyEnrollments().then((r) => {
-      if (!cancelled) {
-        const match = r.data.items.find((e) => e.courseId === courseId);
+    listMyEnrollments()
+      .then((r) => {
+        if (cancelled) return;
+        const raw   = r.data as any;
+        const items: ApiEnrollment[] = Array.isArray(raw) ? raw : (raw?.items ?? []);
+        const match = items.find((e) => e.courseId === courseId);
         if (match) setEnrolment(match);
-      }
-    }).catch(() => {});
+      })
+      .catch(() => {});
     return () => { cancelled = true; };
   }, [courseId]);
 
-  const title       = apiCourse?.title ?? course?.title ?? '';
-  const hasProgress = (course?.progress ?? 0) > 0;
-  // enrolled = API says approved, OR has mock progress, OR opened from enrolled bucket
-  const enrolled    = enrolment?.state === 'approved' || hasProgress || !!isEnrolled;
+  // Fetch course progress when enrolled
+  const enrStatusForProgress = enrolment ? enrollmentStatus(enrolment) : null;
+  const approvedForProgress   = enrStatusForProgress === 'approved' || !!isEnrolled;
+  useEffect(() => {
+    if (!courseId || !approvedForProgress) return;
+    let cancelled = false;
+    getCourseProgress(courseId)
+      .then((r) => { if (!cancelled) setCourseProgress(r.data); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [courseId, approvedForProgress]);
 
-  const handleBookmark = () => {
-    setBookmarked((b) => {
-      const next = !b;
-      toast.info(next ? `Bookmarked "${title}".` : 'Removed bookmark.');
-      return next;
-    });
-  };
-  const handleShare = () => toast.info(`Sharing "${title}"…`);
-
-  const curriculum   = (apiCourse?.semesters ?? []) as any[];
+  const semesters    = (apiCourse?.semesters ?? []) as any[];
   const totalLessons = useMemo(
-    () => curriculum.reduce((n: number, sem: any) =>
-      n + (sem.subjects ?? []).reduce((m: number, s: any) =>
-        m + (s.lessons?.length ?? 0), 0), 0),
-    [curriculum],
+    () => semesters.reduce((n: number, sem: any) =>
+      (sem.subjects ?? []).reduce((m: number, s: any) =>
+        m + (lessonsMap[s.id]?.length ?? s.lessons?.length ?? 0), n), 0),
+    [semesters, lessonsMap],
   );
+
+  const enrStatus = enrolment ? enrollmentStatus(enrolment) : null;
+  const approved  = enrStatus === 'approved' || !!isEnrolled;
+  const pending   = enrStatus === 'pending';
+
+  if (loading) {
+    return (
+      <ScreenContainer edges={['top']} bg={colors.pageBg}>
+        <AppBar
+          leading={<IconBtn onPress={onBack}><ArrowLeft size={20} color={colors.primary} /></IconBtn>}
+        />
+        <ActivityIndicator color={colors.primary} style={{ marginTop: 60 }} />
+      </ScreenContainer>
+    );
+  }
 
   return (
     <ScreenContainer edges={['top']} bg={colors.pageBg}>
       <AppBar
         transparent
         leading={<IconBtn onPress={onBack}><ArrowLeft size={20} color={colors.primary} /></IconBtn>}
-        trailing={
-          <>
-            <IconBtn onPress={handleBookmark}>
-              <Bookmark size={18} color={bookmarked ? colors.successDeep : colors.primary} fill={bookmarked ? colors.success : 'none'} />
-            </IconBtn>
-            <IconBtn onPress={handleShare}><Share2 size={18} color={colors.primary} /></IconBtn>
-          </>
-        }
       />
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 100 }}>
-        <View style={styles.coverWrap}>
-          <CourseCover kind={course?.kind ?? 'cs'} emblem={course?.emblem ?? '📘'} tag={course?.tag ?? ''} height={180} />
+
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 120 }}>
+        {/* Cover */}
+        <View style={styles.coverBox}>
+          <View style={styles.coverPlaceholder}>
+            <BookOpen size={48} color="rgba(188,233,85,0.60)" />
+          </View>
         </View>
 
+        {/* Header */}
         <View style={styles.head}>
-          <Text style={styles.title}>{title}</Text>
-          <View style={styles.meta}>
-            <Star size={12} color={colors.warning} />
-            <Text style={styles.metaB}>{course?.rating ?? '—'}</Text>
-            <View style={styles.dotSep} />
-            <Text style={styles.metaT}>{(course?.students ?? 0).toLocaleString() || '—'} students</Text>
-            <View style={styles.dotSep} />
-            <Text style={styles.metaT}>{course?.lessons ?? (apiCourse?.semesters?.length ?? 0)} {course ? 'lessons' : 'semesters'}</Text>
+          <Text style={styles.title}>{apiCourse?.title ?? '—'}</Text>
+
+          {/* Semester + lesson count */}
+          <View style={styles.metaRow}>
+            <View style={styles.metaChip}>
+              <GraduationCap size={11} color={colors.primary} />
+              <Text style={styles.metaChipText}>
+                {semesters.length} semester{semesters.length !== 1 ? 's' : ''}
+              </Text>
+            </View>
+            <View style={styles.metaChip}>
+              <BookOpen size={11} color={colors.primary} />
+              <Text style={styles.metaChipText}>
+                {totalLessons} lesson{totalLessons !== 1 ? 's' : ''}
+              </Text>
+            </View>
+            {approved && batchId && (
+              <View style={[styles.metaChip, { backgroundColor: 'rgba(188,233,85,0.20)' }]}>
+                <CalendarDays size={11} color={colors.primary} />
+                <Text style={styles.metaChipText}>Enrolled</Text>
+              </View>
+            )}
           </View>
 
-          {/* Batch label — only shown when student is enrolled in a specific batch */}
-          {batch ? (
-            <View style={styles.batchRow}>
-              <CalendarDays size={13} color={colors.primary} />
-              <Text style={styles.batchText}>{batch}</Text>
+          {/* Status pill */}
+          {pending && (
+            <View style={styles.pendingBadge}>
+              <Text style={styles.pendingBadgeText}>⏳ Awaiting admin approval</Text>
             </View>
-          ) : null}
+          )}
         </View>
 
+        {/* Tabs */}
         <View style={styles.tabsWrap}>
           <Tabs
             items={[
-              { id: 'overview',   label: 'Overview' },
+              { id: 'overview',   label: 'Overview'   },
               { id: 'curriculum', label: 'Curriculum', count: totalLessons },
             ]}
             active={tab}
-            onChange={setTab}
+            onChange={(id) => setTab(id as any)}
           />
         </View>
 
         <View style={styles.tabContent}>
+          {/* ── Overview ────────────────────────────────────────────────────── */}
           {tab === 'overview' && (
             <>
-              <Text style={styles.desc}>
-                {apiCourse?.description ?? (course ? `A practical, paced introduction to ${course.tag?.toLowerCase() ?? 'this subject'}.` : '')}
-              </Text>
+              {apiCourse?.description ? (
+                <Text style={styles.desc}>{apiCourse.description}</Text>
+              ) : null}
+
+              {/* Feature tiles */}
               <View style={styles.featureGrid}>
                 {[
-                  { Icon: Video,    label: 'Video lessons', val: course?.lessons ?? totalLessons },
-                  { Icon: Clock,    label: 'Total time',    val: course?.time ?? `${apiCourse?.semesters?.length ?? 0} semesters` },
-                  { Icon: FileText, label: 'Worksheets',    val: 8 },
-                  { Icon: Award,    label: 'Certificate',   val: 'On completion' },
-                ].map(f => (
-                  <View key={f.label} style={styles.feature}>
-                    <View style={styles.featureIcon}>
-                      <f.Icon size={14} color={colors.primary} />
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.featureLabel}>{f.label}</Text>
-                      <Text style={styles.featureVal}>{String(f.val)}</Text>
-                    </View>
+                  { label: 'Semesters',   val: semesters.length },
+                  { label: 'Lessons',     val: totalLessons },
+                  { label: 'Certificate', val: 'On completion' },
+                  { label: 'Access',      val: 'Lifetime' },
+                ].map((f) => (
+                  <View key={f.label} style={styles.featureTile}>
+                    <Text style={styles.featureVal}>{String(f.val)}</Text>
+                    <Text style={styles.featureLabel}>{f.label}</Text>
                   </View>
                 ))}
               </View>
 
-              <View style={styles.card}>
-                <Text style={styles.cardTitle}>What you'll learn</Text>
-                {[
-                  'Solid biblical foundations for daily life',
-                  'Understanding of God\'s word through structured study',
-                  'Practical application of faith in community',
-                  'Deeper connection through cell groups',
-                ].map(line => (
-                  <View key={line} style={styles.learnRow}>
-                    <Check size={14} color={colors.success} />
-                    <Text style={styles.learnText}>{line}</Text>
-                  </View>
-                ))}
-              </View>
+              {/* Semester overview */}
+              {semesters.length > 0 && (
+                <View style={styles.card}>
+                  <Text style={styles.cardTitle}>Course structure</Text>
+                  {semesters.map((sem: any, i: number) => (
+                    <View
+                      key={sem.id ?? i}
+                      style={[styles.semRow, i < semesters.length - 1 && styles.semRowBorder]}
+                    >
+                      <View style={styles.semIco}>
+                        <GraduationCap size={14} color={colors.primary} />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.semName}>
+                          {sem.title ?? sem.name ?? `Semester ${i + 1}`}
+                        </Text>
+                        <Text style={styles.semMeta}>
+                          {(sem.subjects ?? []).length} subject{(sem.subjects ?? []).length !== 1 ? 's' : ''}
+                        </Text>
+                      </View>
+                      <Check size={14} color={colors.success} />
+                    </View>
+                  ))}
+                </View>
+              )}
             </>
           )}
 
+          {/* ── Curriculum ──────────────────────────────────────────────────── */}
           {tab === 'curriculum' && (
-            <CurriculumTree
-              semesters={curriculum}
-              lessonsMap={lessonsMap}
-              onPlayActive={onPlay}
-              onSubject={onSubject ? (sub, semTitle) => onSubject(sub, semTitle, batchId) : undefined}
-            />
+            semesters.length === 0 ? (
+              <EmptyState icon="BookOpen" title="No curriculum yet" body="Semesters and subjects will appear here once added." />
+            ) : (
+              <CurriculumTree
+                semesters={semesters}
+                lessonsMap={lessonsMap}
+                enrolled={approved}
+                courseId={courseId}
+                onPlayActive={onPlay}
+                onSubject={onSubject
+                  ? (sub, semTitle) => onSubject(sub, semTitle, batchId)
+                  : undefined}
+              />
+            )
           )}
 
+          <DebugPanel tags={['courses.getById', 'enrollment.list']} title="Course debug" />
         </View>
       </ScrollView>
 
-      <View style={styles.stickyBar}>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.barLabelTop}>Course access</Text>
-          <Text style={styles.barValue}>
-            {enrolment?.state === 'approved'
-              ? hasProgress ? `In progress · ${course?.progress ?? 0}%` : 'Enrolled · not started'
-              : enrolment?.state === 'pending'
-              ? 'Awaiting approval'
-              : hasProgress ? `In progress · ${course?.progress ?? 0}%`
-              : enrolled    ? 'Enrolled · not started'
-              :               'Free with approval'}
-          </Text>
+      {/* Sticky action bar */}
+      {/* Sticky bar — only show for non-enrolled courses (Enroll / Pending) */}
+      {!approved && (
+        <View style={styles.stickyBar}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.barLabel}>
+              {pending ? 'Awaiting approval' : 'Request to enroll'}
+            </Text>
+            <Text style={styles.barSub}>
+              {pending
+                ? 'Admin will review your request shortly'
+                : 'Select a batch to get started'}
+            </Text>
+          </View>
+          {pending ? (
+            <Button size="lg" variant="secondary" disabled>Pending</Button>
+          ) : (
+            <Button
+              size="lg"
+              leftIcon={<Plus size={16} color={colors.white} />}
+              onPress={() => onEnrol(apiCourse?.title ?? '')}
+            >
+              Enroll
+            </Button>
+          )}
         </View>
-        {hasProgress || enrolment?.state === 'approved' ? (
-          <Button size="lg" leftIcon={<Play size={16} color={colors.white} />} onPress={onPlay}>
-            {hasProgress ? 'Resume' : 'Start'}
-          </Button>
-        ) : enrolled ? (
-          <Button size="lg" leftIcon={<Play size={16} color={colors.white} />} onPress={onPlay}>Start</Button>
-        ) : enrolment?.state === 'pending' ? (
-          <Button size="lg" variant="secondary" disabled>Pending approval</Button>
-        ) : (
-          <Button
-            size="lg"
-            leftIcon={<Plus size={16} color={colors.white} />}
-            onPress={onEnrol}
-          >
-            Request enrol
-          </Button>
-        )}
-      </View>
+      )}
     </ScreenContainer>
   );
 }
 
-// ── Semester date-gate helpers ────────────────────────────────────────────────
-type SemesterStatus = 'active' | 'upcoming' | 'disabled';
+// ── Semester status helpers ───────────────────────────────────────────────────
 
-function getSemesterStatus(sem: any): SemesterStatus {
-  const now      = new Date();
-  const openDate = sem.openDate ? new Date(sem.openDate) : null;
-  const endDate  = sem.endDate  ? new Date(sem.endDate)  : null;
-  if (endDate) { endDate.setHours(23, 59, 59, 999); }
-  if (openDate && now < openDate) return 'upcoming';
-  if (endDate  && now > endDate)  return 'disabled';
+type SemStatus = 'active' | 'upcoming' | 'disabled';
+
+function getSemStatus(sem: any): SemStatus {
+  const now  = new Date();
+  const open = sem.openDate ? new Date(sem.openDate) : null;
+  const end  = sem.endDate  ? new Date(sem.endDate)  : null;
+  if (end)  end.setHours(23, 59, 59, 999);
+  if (open && now < open) return 'upcoming';
+  if (end  && now > end)  return 'disabled';
   return 'active';
 }
 
-function fmtSemDate(iso: string): string {
-  return new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+function fmtDate(iso: string): string {
+  return new Date(iso).toLocaleDateString('en-GB', {
+    day: 'numeric', month: 'short', year: 'numeric',
+  });
 }
 
-function CurriculumTree({
-  semesters, lessonsMap, onPlayActive, onSubject,
-}: {
-  semesters: BuilderSemester[];
-  lessonsMap: Record<string, ApiLesson[]>;
-  onPlayActive: () => void;
-  onSubject?: (subject: any, semesterTitle: string) => void;
-}) {
-  const colors = useColors();
-  const styles = useThemedStyles(createStyles);
+// ── CurriculumTree ────────────────────────────────────────────────────────────
 
-  // Open the first active semester by default (skip locked ones)
+function CurriculumTree({
+  semesters, lessonsMap, enrolled, courseId, onPlayActive, onSubject,
+}: {
+  semesters:    any[];
+  lessonsMap:   Record<string, ApiLesson[]>;
+  enrolled:     boolean;
+  courseId?:    string;
+  onPlayActive: () => void;
+  onSubject?:   (subject: any, semesterTitle: string) => void;
+}) {
   const [open, setOpen] = useState<Record<string, boolean>>(() => {
     const init: Record<string, boolean> = {};
-    const firstActive = semesters.find((s) => getSemesterStatus(s) === 'active');
-    if (firstActive) init[firstActive.id] = true;
-    else if (semesters[0]) init[semesters[0].id] = true;
+    const first = semesters.find((s) => getSemStatus(s) === 'active') ?? semesters[0];
+    if (first?.id) init[first.id] = true;
     return init;
   });
 
   return (
     <View style={{ gap: 10 }}>
-      {semesters.map((sem, i) => {
-        const semStatus    = getSemesterStatus(sem);
-        const isLocked     = semStatus !== 'active';
-        const isOpen       = !isLocked && !!open[sem.id];
-        const subjects     = (sem as any).subjects ?? [];
-        const subjectCount = subjects.length;
-        const lessonCount  = subjects.reduce((n: number, s: any) => {
-          const fetched = lessonsMap[s.id];
-          return n + (fetched !== undefined ? fetched.length : (s.lessons?.length ?? 0));
-        }, 0);
-        const semTitle     = (sem as any).title ?? (sem as any).name ?? '';
+      {semesters.map((sem: any, i: number) => {
+        const semId     = sem.id ?? String(i);
+        const status    = getSemStatus(sem);
+        const locked    = !enrolled && status !== 'active';
+        const isOpen    = !locked && !!open[semId];
+        const subjects  = sem.subjects ?? [];
+        const semTitle  = sem.title ?? sem.name ?? `Semester ${i + 1}`;
+        const lessonCount = subjects.reduce(
+          (n: number, s: any) => n + (lessonsMap[s.id]?.length ?? s.lessons?.length ?? 0), 0,
+        );
 
         return (
-          <View
-            key={sem.id}
-            style={[styles.curSemester, isLocked && styles.curSemesterLocked]}
-          >
-            <Pressable
-              onPress={() => !isLocked && setOpen((p) => ({ ...p, [sem.id]: !isOpen }))}
-              style={styles.curSemHead}
-              disabled={isLocked}
-            >
-              <View style={[styles.curSemIco, isLocked && styles.curSemIcoLocked]}>
-                {isLocked
-                  ? <Lock size={14} color={isLocked ? colors.muted : colors.accent} />
-                  : <GraduationCap size={16} color={colors.accent} />}
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.curSemName, isLocked && styles.curSemNameLocked]}>
-                  {semTitle}
-                </Text>
-                {semStatus === 'upcoming' && (sem as any).openDate ? (
-                  <Text style={styles.curSemDateNote}>
-                    Opens {fmtSemDate((sem as any).openDate)}
-                  </Text>
-                ) : semStatus === 'disabled' && (sem as any).endDate ? (
-                  <Text style={styles.curSemDateNote}>
-                    Closed after {fmtSemDate((sem as any).endDate)}
-                  </Text>
-                ) : (
-                  <Text style={[styles.curSemMeta, isLocked && styles.curSemMetaLocked]}>
-                    {subjectCount} subject{subjectCount === 1 ? '' : 's'} · {lessonCount} lesson{lessonCount === 1 ? '' : 's'}
-                  </Text>
-                )}
-              </View>
-              {isLocked ? null : isOpen
-                ? <ChevronUp   size={18} color={colors.white} />
-                : <ChevronDown size={18} color={colors.white} />}
-            </Pressable>
-
-            {isOpen && (
-              <View style={styles.curSemBody}>
-                {subjects.map((sub: any) => {
-                  const lessons: any[] = lessonsMap[sub.id] ?? sub.lessons ?? [];
-                  return (
-                    <View key={sub.id} style={styles.curSubject}>
-                      <Pressable
-                        style={styles.curSubjectHead}
-                        onPress={onSubject ? () => onSubject(sub, semTitle) : undefined}
-                      >
-                        <View style={styles.curSubjectIco}>
-                          <BookOpen size={13} color={colors.primary} />
-                        </View>
-                        <Text style={styles.curSubjectTitle}>{sub.title}</Text>
-                        <Text style={styles.curSubjectCount}>{lessons.length}</Text>
-                        {onSubject && <ChevronRight size={14} color={colors.bodyGreen} />}
-                      </Pressable>
-                      {lessons.map((lesson: any, lessonIdx: number) => (
-                        <CurriculumLesson
-                          key={lesson.id}
-                          index={lessonIdx + 1}
-                          lesson={lesson}
-                          isActive={i === 1 && lessonIdx === 0}
-                          onPress={i === 1 && lessonIdx === 0 ? onPlayActive : undefined}
-                        />
-                      ))}
-                    </View>
-                  );
-                })}
-              </View>
-            )}
-          </View>
+          <SemesterBlock
+            key={semId}
+            semId={semId}
+            semTitle={semTitle}
+            status={status}
+            locked={locked}
+            isOpen={isOpen}
+            subjects={subjects}
+            lessonCount={lessonCount}
+            lessonsMap={lessonsMap}
+            onToggle={() => setOpen((p) => ({ ...p, [semId]: !isOpen }))}
+            onPlayActive={onPlayActive}
+            onSubject={onSubject ? (sub: any) => onSubject!(
+              // Inject courseId + semesterId so StudentSubjectScreen can call progress APIs
+              { ...sub, courseId: courseId ?? sub.courseId, semesterId: semId },
+              semTitle,
+            ) : undefined}
+            sem={sem}
+          />
         );
       })}
     </View>
   );
 }
 
-function CurriculumLesson({
-  index, lesson, isActive, onPress,
-}: { index: number; lesson: BuilderLesson; isActive?: boolean; onPress?: () => void }) {
+function SemesterBlock({
+  semId, semTitle, status, locked, isOpen, subjects, lessonCount,
+  lessonsMap, onToggle, onPlayActive, onSubject, sem,
+}: any) {
   const colors = useColors();
   const styles = useThemedStyles(createStyles);
-  const Icon      = isActive ? PlayCircle : CheckCircle;
-  const iconColor = isActive ? colors.successDeep : colors.muted;
+
   return (
-    <Pressable
-      onPress={onPress}
-      style={[
-        styles.curLesson,
-        isActive && { backgroundColor: 'rgba(188,233,85,0.10)', borderColor: 'rgba(188,233,85,0.40)' },
-      ]}
-    >
-      <View style={styles.curLessonIco}>
-        <Icon size={14} color={iconColor} />
-      </View>
-      <View style={{ flex: 1 }}>
-        <Text style={styles.curLessonStep}>Lesson {index}</Text>
-        <Text style={styles.curLessonTitle} numberOfLines={1}>{lesson.title}</Text>
-        <View style={styles.curLessonMeta}>
-          {lesson.url ? (
-            <View style={styles.metaChip}>
-              <TvMinimalPlay size={10} color={colors.error} />
-              <Text style={styles.metaChipText}>Video</Text>
-            </View>
-          ) : null}
-          {(lesson.attachments?.length ?? 0) > 0 ? (
-            <View style={styles.metaChip}>
-              <Paperclip size={10} color={colors.bodyGreen} />
-              <Text style={styles.metaChipText}>{lesson.attachments!.length}</Text>
-            </View>
-          ) : null}
+    <View style={[styles.semBlock, locked && styles.semBlockLocked]}>
+      <Pressable
+        onPress={locked ? undefined : onToggle}
+        style={styles.semHead}
+        disabled={locked}
+      >
+        <View style={[styles.semHeadIco, locked && styles.semHeadIcoLocked]}>
+          {locked
+            ? <Lock size={14} color={colors.muted} />
+            : <GraduationCap size={16} color={colors.accent} />}
         </View>
-      </View>
-    </Pressable>
+        <View style={{ flex: 1 }}>
+          <Text style={[styles.semHeadTitle, locked && styles.semHeadTitleLocked]}>
+            {semTitle}
+          </Text>
+          {status === 'upcoming' && sem.openDate ? (
+            <Text style={styles.semHeadNote}>Opens {fmtDate(sem.openDate)}</Text>
+          ) : status === 'disabled' && sem.endDate ? (
+            <Text style={styles.semHeadNote}>Closed {fmtDate(sem.endDate)}</Text>
+          ) : (
+            <Text style={[styles.semHeadMeta, locked && styles.semHeadMetaLocked]}>
+              {subjects.length} subject{subjects.length !== 1 ? 's' : ''} · {lessonCount} lesson{lessonCount !== 1 ? 's' : ''}
+            </Text>
+          )}
+        </View>
+        {!locked && (
+          isOpen
+            ? <ChevronUp   size={18} color="rgba(255,255,255,0.8)" />
+            : <ChevronDown size={18} color="rgba(255,255,255,0.8)" />
+        )}
+      </Pressable>
+
+      {isOpen && (
+        <View style={styles.semBody}>
+          {subjects.length === 0 ? (
+            <Text style={styles.emptySubText}>No subjects yet.</Text>
+          ) : (
+            subjects.map((sub: any) => {
+              const lessons: ApiLesson[] = lessonsMap[sub.id] ?? [];
+              return (
+                <View key={sub.id} style={styles.subjectBlock}>
+                  <Pressable
+                    style={styles.subjectHead}
+                    onPress={onSubject ? () => onSubject!(sub) : undefined}
+                  >
+                    <View style={styles.subjectIco}>
+                      <BookOpen size={13} color={colors.primary} />
+                    </View>
+                    <Text style={styles.subjectTitle}>{sub.title ?? sub.name ?? 'Subject'}</Text>
+                    <View style={styles.subjectCountBadge}>
+                      <Text style={styles.subjectCountText}>{lessons.length}</Text>
+                    </View>
+                    {onSubject && <ChevronRight size={14} color={colors.bodyGreen} />}
+                  </Pressable>
+
+                  {lessons.map((lesson: any, idx: number) => (
+                    <LessonRow
+                      key={lesson.id ?? idx}
+                      index={idx + 1}
+                      lesson={lesson}
+                    />
+                  ))}
+                </View>
+              );
+            })
+          )}
+        </View>
+      )}
+    </View>
   );
 }
 
+function LessonRow({ index, lesson }: { index: number; lesson: ApiLesson }) {
+  const colors = useColors();
+  const styles = useThemedStyles(createStyles);
+  const hasVideo = !!(lesson.youtubeVideoId ?? (lesson as any).url);
+  const hasFiles = !!((lesson as any).attachmentIds?.length || (lesson as any).attachments?.length);
+
+  return (
+    <View style={styles.lessonRow}>
+      <View style={styles.lessonIco}>
+        <PlayCircle size={14} color={colors.muted} />
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={styles.lessonStep}>Lesson {index}</Text>
+        <Text style={styles.lessonTitle} numberOfLines={2}>{lesson.title}</Text>
+        <View style={styles.lessonMeta}>
+          {hasVideo && (
+            <View style={styles.lessonChip}>
+              <TvMinimalPlay size={10} color={colors.error} />
+              <Text style={styles.lessonChipText}>Video</Text>
+            </View>
+          )}
+          {hasFiles && (
+            <View style={styles.lessonChip}>
+              <Paperclip size={10} color={colors.bodyGreen} />
+              <Text style={styles.lessonChipText}>Files</Text>
+            </View>
+          )}
+        </View>
+      </View>
+    </View>
+  );
+}
+
+// ── Styles ────────────────────────────────────────────────────────────────────
+
 const createStyles = (colors: Colors) => StyleSheet.create({
-  coverWrap:      { paddingHorizontal: 16 },
-  head:           { paddingHorizontal: 16, paddingTop: 16 },
-  title:          { fontSize: 22, fontWeight: '700', color: colors.primary, letterSpacing: -0.4, lineHeight: 26 },
-  meta:           { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 8 },
-  metaB:          { fontSize: 11, fontWeight: '700', color: colors.primary },
-  metaT:          { fontSize: 11, fontWeight: '500', color: colors.bodyGreen },
-  dotSep:         { width: 3, height: 3, borderRadius: 2, backgroundColor: colors.muted, marginHorizontal: 2 },
-  batchRow:       { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 10, alignSelf: 'flex-start', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 9999, backgroundColor: 'rgba(188,233,85,0.20)' },
-  batchText:      { fontSize: 12, fontWeight: '700', color: colors.primary },
-  tabsWrap:       { paddingHorizontal: 16, marginTop: 20 },
-  tabContent:     { padding: 16, gap: 14 },
-  desc:           { fontSize: 14, color: colors.bodyGreen, lineHeight: 20 },
-  featureGrid:    { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  feature:        { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 10, backgroundColor: colors.surface, borderColor: colors.stroke, borderWidth: 1, borderRadius: 12, width: '48%' },
-  featureIcon:    { width: 32, height: 32, borderRadius: 9, backgroundColor: colors.lightGray, alignItems: 'center', justifyContent: 'center' },
-  featureLabel:   { fontSize: 11, color: colors.bodyGreen },
-  featureVal:     { fontSize: 13, fontWeight: '700', color: colors.primary },
-  card:           { padding: 14, gap: 8, backgroundColor: colors.surface, borderColor: colors.stroke, borderWidth: 1, borderRadius: 14 },
-  cardTitle:      { fontSize: 14, fontWeight: '700', color: colors.primary },
-  learnRow:       { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
-  learnText:      { flex: 1, fontSize: 13, color: colors.bodyGreen, lineHeight: 18 },
-  curSemester:        { backgroundColor: colors.brand, borderRadius: 14, overflow: 'hidden' },
-  curSemesterLocked:  { backgroundColor: colors.lightGray },
-  curSemHead:         { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12 },
-  curSemIco:          { width: 32, height: 32, borderRadius: 9, backgroundColor: 'rgba(188,233,85,0.16)', alignItems: 'center', justifyContent: 'center' },
-  curSemIcoLocked:    { backgroundColor: colors.stroke },
-  curSemName:         { color: colors.white, fontSize: 14, fontWeight: '700', letterSpacing: -0.2 },
-  curSemNameLocked:   { color: colors.muted },
-  curSemMeta:         { color: 'rgba(255,255,255,0.55)', fontSize: 11, marginTop: 2 },
-  curSemMetaLocked:   { color: colors.muted },
-  curSemDateNote:     { fontSize: 11, color: colors.muted, marginTop: 2, fontStyle: 'italic' },
-  curSemBody:     { paddingHorizontal: 8, paddingBottom: 8, gap: 8 },
-  curSubject:     { backgroundColor: colors.surface, borderRadius: 12, padding: 8, gap: 6 },
-  curSubjectHead: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 4, paddingTop: 4 },
-  curSubjectIco:  { width: 24, height: 24, borderRadius: 7, backgroundColor: colors.lightGray, alignItems: 'center', justifyContent: 'center' },
-  curSubjectTitle:{ flex: 1, fontSize: 13, fontWeight: '700', color: colors.primary, letterSpacing: -0.1 },
-  curSubjectCount:{ fontSize: 10, fontWeight: '700', color: colors.primary, paddingHorizontal: 7, paddingVertical: 2, backgroundColor: colors.lightGray, borderRadius: 9999 },
-  curLesson:      { flexDirection: 'row', alignItems: 'flex-start', gap: 10, padding: 10, backgroundColor: colors.lightGray, borderColor: 'transparent', borderWidth: 1, borderRadius: 10 },
-  curLessonIco:   { width: 24, height: 24, borderRadius: 12, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center' },
-  curLessonStep:  { fontSize: 10, color: colors.bodyGreen, fontWeight: '600', letterSpacing: 0.3 },
-  curLessonTitle: { fontSize: 13, fontWeight: '700', color: colors.primary, marginTop: 1 },
-  curLessonMeta:  { flexDirection: 'row', gap: 4, marginTop: 4 },
-  metaChip:       { flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 9999, backgroundColor: colors.surface },
-  metaChipText:   { fontSize: 9, fontWeight: '700', color: colors.bodyGreen },
+  coverBox:        { height: 180, backgroundColor: colors.brand, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
+  coverPlaceholder:{ width: 96, height: 96, borderRadius: 24, backgroundColor: 'rgba(188,233,85,0.12)', alignItems: 'center', justifyContent: 'center' },
+
+  head:            { paddingHorizontal: 16, paddingTop: 16, gap: 10 },
+  title:           { fontSize: 22, fontWeight: '700', color: colors.primary, letterSpacing: -0.4, lineHeight: 26 },
+
+  metaRow:         { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  metaChip:        { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 9999, backgroundColor: colors.lightGray },
+  metaChipText:    { fontSize: 11, fontWeight: '600', color: colors.primary },
+
+  pendingBadge:    { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 9999, backgroundColor: colors.warningBg, alignSelf: 'flex-start' },
+  pendingBadgeText:{ fontSize: 12, fontWeight: '600', color: colors.warning },
+
+  tabsWrap:        { paddingHorizontal: 16, marginTop: 16 },
+  tabContent:      { padding: 16, gap: 14 },
+
+  desc:            { fontSize: 14, color: colors.bodyGreen, lineHeight: 21 },
+
+  featureGrid:     { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  featureTile:     { width: '47%', padding: 14, backgroundColor: colors.surface, borderColor: colors.stroke, borderWidth: 1, borderRadius: 14, gap: 4 },
+  featureVal:      { fontSize: 18, fontWeight: '700', color: colors.primary },
+  featureLabel:    { fontSize: 11, color: colors.bodyGreen },
+
+  card:            { backgroundColor: colors.surface, borderColor: colors.stroke, borderWidth: 1, borderRadius: 14, padding: 14, gap: 4 },
+  cardTitle:       { fontSize: 14, fontWeight: '700', color: colors.primary, marginBottom: 6 },
+  semRow:          { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10 },
+  semRowBorder:    { borderBottomColor: colors.stroke2, borderBottomWidth: StyleSheet.hairlineWidth },
+  semIco:          { width: 32, height: 32, borderRadius: 9, backgroundColor: colors.lightGray, alignItems: 'center', justifyContent: 'center' },
+  semName:         { fontSize: 13, fontWeight: '700', color: colors.primary },
+  semMeta:         { fontSize: 11, color: colors.bodyGreen, marginTop: 1 },
+
+  // Curriculum
+  semBlock:        { backgroundColor: colors.brand, borderRadius: 14, overflow: 'hidden' },
+  semBlockLocked:  { backgroundColor: colors.lightGray },
+  semHead:         { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12 },
+  semHeadIco:      { width: 32, height: 32, borderRadius: 9, backgroundColor: 'rgba(188,233,85,0.16)', alignItems: 'center', justifyContent: 'center' },
+  semHeadIcoLocked:{ backgroundColor: colors.stroke },
+  semHeadTitle:    { fontSize: 14, fontWeight: '700', color: colors.white, letterSpacing: -0.2 },
+  semHeadTitleLocked:{ color: colors.muted },
+  semHeadMeta:     { fontSize: 11, color: 'rgba(255,255,255,0.55)', marginTop: 2 },
+  semHeadMetaLocked:{ color: colors.muted },
+  semHeadNote:     { fontSize: 11, color: colors.muted, marginTop: 2, fontStyle: 'italic' },
+  semBody:         { paddingHorizontal: 8, paddingBottom: 8, gap: 8 },
+  emptySubText:    { fontSize: 12, color: 'rgba(255,255,255,0.55)', paddingHorizontal: 4, paddingBottom: 4 },
+
+  subjectBlock:    { backgroundColor: colors.surface, borderRadius: 12, padding: 8, gap: 6 },
+  subjectHead:     { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 4, paddingTop: 4 },
+  subjectIco:      { width: 24, height: 24, borderRadius: 7, backgroundColor: colors.lightGray, alignItems: 'center', justifyContent: 'center' },
+  subjectTitle:    { flex: 1, fontSize: 13, fontWeight: '700', color: colors.primary },
+  subjectCountBadge:{ paddingHorizontal: 7, paddingVertical: 2, borderRadius: 9999, backgroundColor: colors.lightGray },
+  subjectCountText: { fontSize: 10, fontWeight: '700', color: colors.primary },
+
+  lessonRow:       { flexDirection: 'row', alignItems: 'flex-start', gap: 10, padding: 10, backgroundColor: colors.lightGray, borderRadius: 10 },
+  lessonIco:       { width: 24, height: 24, borderRadius: 12, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center', marginTop: 1 },
+  lessonStep:      { fontSize: 10, color: colors.bodyGreen, fontWeight: '600', letterSpacing: 0.3 },
+  lessonTitle:     { fontSize: 13, fontWeight: '700', color: colors.primary, marginTop: 1 },
+  lessonMeta:      { flexDirection: 'row', gap: 4, marginTop: 4 },
+  lessonChip:      { flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 9999, backgroundColor: colors.surface },
+  lessonChipText:  { fontSize: 9, fontWeight: '700', color: colors.bodyGreen },
+
   stickyBar: {
     position: 'absolute', left: 0, right: 0, bottom: 0,
     paddingHorizontal: 16, paddingTop: 12, paddingBottom: 24,
     backgroundColor: colors.surface,
     borderTopColor: colors.stroke, borderTopWidth: 1,
-    flexDirection: 'row', alignItems: 'center', gap: 10,
+    flexDirection: 'row', alignItems: 'center', gap: 12,
   },
-  barLabelTop: { fontSize: 11, color: colors.bodyGreen, fontWeight: '500' },
-  barValue:    { fontSize: 14, fontWeight: '700', color: colors.primary },
+  barLabel:        { fontSize: 14, fontWeight: '700', color: colors.primary },
+  barSub:          { fontSize: 11, color: colors.bodyGreen, marginTop: 2 },
 });

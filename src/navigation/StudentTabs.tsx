@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useCallback } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
@@ -59,7 +60,15 @@ function BottomNav({ active, onChange }: { active: TabId; onChange: (id: TabId) 
 
 function StudentMain({ navigation }: any) {
   const colors = useColors();
-  const [tab, setTab] = React.useState<TabId>('home');
+  const [tab,          setTab]          = React.useState<TabId>('home');
+  // Increment to trigger data refetch in child screens when StudentMain regains focus
+  const [refreshToken, setRefreshToken] = React.useState(0);
+
+  useFocusEffect(
+    useCallback(() => {
+      setRefreshToken((t) => t + 1);
+    }, []),
+  );
 
   const goCourse = (c: Course | string) => {
     const courseId = typeof c === 'string' ? c : c.id;
@@ -92,6 +101,7 @@ function StudentMain({ navigation }: any) {
         {/* Bible School — combined Continue / My Learning / Browse / My Requests */}
         {tab === 'bible' && (
           <StudentBibleScreen
+            refreshToken={refreshToken}
             onCourse={goCourse}
             onEnrolledCourse={(c, batchId) => {
               const courseId = typeof c === 'string' ? c : c.id;
@@ -132,26 +142,19 @@ export function StudentTabs() {
       {/* Course detail */}
       <Stack.Screen name="CourseDetail">
         {({ navigation, route }) => {
-          const params    = route.params as any;
-          const batchId   = params.batchId as string | undefined;
+          const params  = route.params as any;
+          const cId     = params.courseId as string | undefined;
+          const bId     = params.batchId  as string | undefined;
           return (
             <CourseDetailScreen
-              courseId={params.courseId}
-              course={params.course}
+              courseId={cId}
+              batchId={bId}
               isEnrolled={params.isEnrolled}
-              batch={params.batch}
-              batchId={batchId}
               onBack={() => navigation.goBack()}
-              onPlay={() => navigation.navigate('LessonPlayer', {
-                courseId: params.courseId,
-                batchId,
-              })}
-              onEnrol={() => {
-                const courseTitle = params.course?.title ?? params.courseTitle ?? 'Course';
-                navigation.navigate('BatchSelect', { courseId: params.courseId ?? '', courseTitle });
-              }}
+              onPlay={(lastSubjectId) => navigation.navigate('LessonPlayer', { courseId: cId, batchId: bId, subjectId: lastSubjectId })}
+              onEnrol={(courseTitle) => navigation.navigate('BatchSelect', { courseId: cId ?? '', courseTitle })}
               onSubject={(subject, semesterTitle, subBatchId) =>
-                navigation.navigate('SubjectDetail', { subject, semesterTitle, batchId: subBatchId ?? batchId })
+                navigation.navigate('SubjectDetail', { subject, semesterTitle, batchId: subBatchId ?? bId })
               }
             />
           );
@@ -165,8 +168,9 @@ export function StudentTabs() {
       <Stack.Screen name="SubjectDetail" component={StudentSubjectScreen as any} />
 
       <Stack.Screen name="LessonPlayer">
-        {({ navigation }) => (
+        {({ navigation, route }) => (
           <LessonPlayerScreen
+            route={route as any}
             onBack={() => navigation.goBack()}
             onComplete={() => navigation.goBack()}
           />

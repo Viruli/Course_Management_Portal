@@ -1,70 +1,103 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Search, Flame, Check, BookOpen, Layers } from 'lucide-react-native';
+import {
+  ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View,
+} from 'react-native';
+import { BookOpen, ChevronRight, Flame, Layers } from 'lucide-react-native';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { AppBar } from '../../components/AppBar';
-import { IconBtn } from '../../components/IconBtn';
 import { Tabs } from '../../components/Tabs';
 import { EmptyState } from '../../components/EmptyState';
 import { Progress } from '../../components/Progress';
-import { toast } from '../../store/uiStore';
-import { listMyEnrollments, ApiEnrollment } from '../../services/studentEnrollments';
+import { Button } from '../../components/Button';
+import {
+  listMyEnrollments,
+  ApiEnrollment,
+  enrollmentStatus,
+} from '../../services/studentEnrollments';
 import { getCourseProgress, ApiCourseProgress } from '../../services/progress';
-import { listCourses } from '../../services/courses';
+import { getCourseById } from '../../services/courses';
 import type { Colors } from '../../theme/colors';
 import { shadows } from '../../theme/colors';
 import { useColors, useThemedStyles } from '../../theme/useThemedStyles';
 
 interface Props {
-  onCourse: (courseId: string) => void;
+  refreshToken?: number;
+  onCourse:      (courseId: string, batchId?: string) => void;
 }
 
-export function MyLearningScreen({ onCourse }: Props) {
+type TabId = 'inProgress' | 'enrolled' | 'pending';
+
+interface CourseRow {
+  enrollment:  ApiEnrollment;
+  title:       string;
+  subjectCount: number;
+  batchName:   string;
+  progress?:   ApiCourseProgress;
+}
+
+export function MyLearningScreen({ refreshToken, onCourse }: Props) {
   const colors = useColors();
   const styles = useThemedStyles(createStyles);
 
-  const [tab,         setTab]         = useState('progress');
-  const [enrollments, setEnrollments] = useState<ApiEnrollment[]>([]);
-  const [progressMap, setProgressMap] = useState<Record<string, ApiCourseProgress>>({});
-  const [titleMap,    setTitleMap]    = useState<Record<string, string>>({});
-  const [loading,     setLoading]     = useState(true);
+  const [tab,     setTab]     = useState<TabId>('inProgress');
+  const [rows,    setRows]    = useState<CourseRow[]>([]);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
       setLoading(true);
       try {
-        const [enrollRes, courseRes] = await Promise.all([
-          listMyEnrollments(),
-          listCourses({ limit: 100 }),   // fetch course titles for display
-        ]);
+        const enrRes = await listMyEnrollments();
         if (cancelled) return;
+        const raw = enrRes.data as any;
+        const enrollments: ApiEnrollment[] = Array.isArray(raw)
+          ? raw
+          : (raw?.items ?? []);
 
-        setEnrollments(enrollRes.data.items);
+        // Fetch course titles + subject counts + progress in parallel
+        const courseRows = await Promise.allSettled(
+          enrollments.map(async (e): Promise<CourseRow> => {
+            const status = enrollmentStatus(e);
+            let title    = e.courseTitle ?? e.courseName ?? '';
+            let subjectCount = 0;
+            let progress: ApiCourseProgress | undefined;
 
-        // Build courseId → title lookup from the public course list
-        const titles: Record<string, string> = {};
-        for (const c of courseRes.data.items) {
-          titles[c.id] = c.title;
-        }
-        setTitleMap(titles);
+            // Fetch course details
+            try {
+              const cr = await getCourseById(e.courseId);
+              title = cr.data.title ?? title;
+              const sems: any[] = Array.isArray((cr.data as any).semesters)
+                ? (cr.data as any).semesters : [];
+              subjectCount = sems.reduce(
+                (n: number, s: any) => n + (s.subjects?.length ?? 0), 0,
+              );
+            } catch { /* keep defaults */ }
 
-        // Fetch progress for all approved enrollments
-        const approved = enrollRes.data.items.filter((e) => e.state === 'approved');
-        const progressResults = await Promise.allSettled(
-          approved.map((e) => getCourseProgress(e.courseId)),
+            // Fetch progress for approved enrollments
+            if (status === 'approved') {
+              try {
+                const pr = await getCourseProgress(e.courseId);
+                progress = pr.data;
+              } catch { /* no progress yet */ }
+            }
+
+            return {
+              enrollment: e,
+              title:      title || `Course ${e.courseId.slice(0, 8)}`,
+              subjectCount,
+              batchName:  e.batchName ?? '',
+              progress,
+            };
+          }),
         );
+
         if (cancelled) return;
-        const map: Record<string, ApiCourseProgress> = {};
-        progressResults.forEach((r, i) => {
-          if (r.status === 'fulfilled') {
-            map[approved[i].courseId] = r.value.data;
-          }
-        });
-        setProgressMap(map);
-      } catch {
-        toast.error('Failed to load your courses.');
-      } finally {
+        const settled: CourseRow[] = courseRows
+          .filter((r): r is PromiseFulfilledResult<CourseRow> => r.status === 'fulfilled')
+          .map((r) => r.value);
+        setRows(settled);
+      } catch { /* silent */ } finally {
         if (!cancelled) setLoading(false);
       }
     };
@@ -72,86 +105,83 @@ export function MyLearningScreen({ onCourse }: Props) {
     return () => { cancelled = true; };
   }, []);
 
-  const approved   = enrollments.filter((e) => e.state === 'approved');
-  const inProgress = approved.filter((e) => (progressMap[e.courseId]?.completionPercent ?? 0) > 0);
-  const enrolled   = approved.filter((e) => (progressMap[e.courseId]?.completionPercent ?? 0) === 0);
-  const pending    = enrollments.filter((e) => e.state === 'pending');
+  const approved    = rows.filter((r) => enrollmentStatus(r.enrollment) === 'approved');
+  const inProgress  = approved.filter((r) => {
+    const p = r.progress;
+    // In progress: has progress record, < 100%, and either accessed or > 0%
+    return p && p.completionPercent < 100 && (p.completionPercent > 0 || (p as any).lastAccessedSubjectId != null);
+  });
+  const enrolled    = approved.filter((r) => {
+    const p = r.progress;
+    // Not started: no progress record or 0% and never accessed
+    return !p || (p.completionPercent === 0 && !(p as any).lastAccessedSubjectId);
+  });
+  const pending     = rows.filter((r) => enrollmentStatus(r.enrollment) === 'pending');
+
+  const stats = [
+    { label: 'Enrolled',    value: approved.length,   icon: BookOpen },
+    { label: 'In progress', value: inProgress.length, icon: Flame    },
+    { label: 'Done',        value: approved.filter((r) => (r.progress?.completionPercent ?? 0) >= 100).length, icon: Layers },
+    { label: 'Pending',     value: pending.length,    icon: ChevronRight },
+  ];
+
+  const displayRows: CourseRow[] =
+    tab === 'inProgress' ? inProgress :
+    tab === 'enrolled'   ? enrolled   :
+    pending;
 
   return (
     <ScreenContainer edges={['top']} bg={colors.pageBg}>
-      <AppBar
-        title="My Learning"
-      />
-      <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
-        {/* Stats card — static for now until progress API is fully integrated */}
-        <View style={styles.statsCard}>
-          <View style={styles.statsGlow} pointerEvents="none" />
-          <View style={styles.statsRow}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.statsLabel}>ENROLLED</Text>
-              <Text style={styles.statsValue}>{approved.length} course{approved.length === 1 ? '' : 's'}</Text>
-              <Text style={styles.statsSub}>{inProgress.length} in progress · {pending.length} pending</Text>
+      <AppBar title="My Learning" />
+
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.body}>
+        {/* Stats bar */}
+        <View style={styles.statsRow}>
+          {stats.map((s) => (
+            <View key={s.label} style={styles.statCard}>
+              <Text style={styles.statValue}>{s.value}</Text>
+              <Text style={styles.statLabel}>{s.label}</Text>
             </View>
-            <View style={styles.flameBox}>
-              <Flame size={22} color={colors.accent} />
-            </View>
-          </View>
+          ))}
         </View>
 
+        {/* Tabs */}
         <Tabs
           items={[
-            { id: 'progress', label: 'In progress', count: inProgress.length },
-            { id: 'enrolled', label: 'Enrolled',    count: enrolled.length },
-            { id: 'pending',  label: 'Pending',     count: pending.length },
+            { id: 'inProgress', label: 'In progress', count: inProgress.length },
+            { id: 'enrolled',   label: 'Enrolled',    count: enrolled.length   },
+            { id: 'pending',    label: 'Pending',      count: pending.length   },
           ]}
           active={tab}
-          onChange={setTab}
+          onChange={(id) => setTab(id as TabId)}
         />
 
         {loading ? (
-          <ActivityIndicator color={colors.primary} style={{ marginTop: 32 }} />
-        ) : tab === 'progress' && inProgress.length === 0 ? (
-          <EmptyState icon="BookOpen" title="No courses in progress" body="Start learning in any enrolled course." />
-        ) : tab === 'enrolled' && enrolled.length === 0 ? (
-          <EmptyState icon="BookOpen" title="You haven't started any courses" body="Tap a course below to begin." />
-        ) : tab === 'pending' && pending.length === 0 ? (
-          <EmptyState icon="Clock" title="No pending enrolments" body="Request enrolment on a published course." />
+          <ActivityIndicator color={colors.primary} style={{ marginTop: 40 }} />
+        ) : displayRows.length === 0 ? (
+          <EmptyState
+            icon="BookOpen"
+            title={
+              tab === 'inProgress' ? 'No courses in progress'
+              : tab === 'enrolled' ? 'No enrolled courses'
+              : 'No pending requests'
+            }
+            body={
+              tab === 'inProgress' ? 'Start a course to see it here.'
+              : tab === 'enrolled' ? 'Approved courses you have not started yet will appear here.'
+              : 'Enrollment requests awaiting admin approval will appear here.'
+            }
+          />
         ) : (
-          <View style={{ gap: 12 }}>
-            {(tab === 'progress' ? inProgress : tab === 'enrolled' ? enrolled : pending).map((e) => {
-              const prog = progressMap[e.courseId];
-              const pct  = prog?.completionPercent ?? 0;
-              return (
-                <Pressable
-                  key={e.id}
-                  style={({ pressed }) => [styles.card, { opacity: pressed ? 0.88 : 1 }]}
-                  onPress={() => onCourse(e.courseId)}
-                  disabled={e.state === 'pending'}
-                >
-                  <View style={styles.cardIcon}>
-                    <BookOpen size={20} color={colors.accent} />
-                  </View>
-                  <View style={{ flex: 1, gap: 4 }}>
-                    <Text style={styles.cardTitle} numberOfLines={2}>
-                    {e.courseTitle ?? titleMap[e.courseId] ?? `Course ${e.courseId.slice(0, 8)}…`}
-                  </Text>
-                    {e.state === 'pending' ? (
-                      <Text style={styles.pendingBadge}>Awaiting approval</Text>
-                    ) : pct > 0 ? (
-                      <>
-                        <Progress pct={pct} />
-                        <Text style={styles.cardMeta}>{pct.toFixed(0)}% complete</Text>
-                      </>
-                    ) : (
-                      <View style={styles.metaRow}>
-                        <Layers size={11} color={colors.bodyGreen} />
-                        <Text style={styles.cardMeta}>Not started</Text>
-                      </View>
-                    )}
-                  </View>
-                </Pressable>
-              );
-            })}
+          <View style={styles.list}>
+            {displayRows.map((row) => (
+              <CourseCard
+                key={row.enrollment.id}
+                row={row}
+                tab={tab}
+                onPress={() => onCourse(row.enrollment.courseId, row.enrollment.batchId ?? undefined)}
+              />
+            ))}
           </View>
         )}
       </ScrollView>
@@ -159,41 +189,152 @@ export function MyLearningScreen({ onCourse }: Props) {
   );
 }
 
+function CourseCard({
+  row, tab, onPress,
+}: { row: CourseRow; tab: TabId; onPress: () => void }) {
+  const colors = useColors();
+  const styles = useThemedStyles(createStyles);
+
+  const pct     = Math.round(row.progress?.completionPercent ?? 0);
+  const isPend  = tab === 'pending';
+
+  return (
+    <Pressable
+      style={[styles.card, shadows.card]}
+      onPress={onPress}
+    >
+      {/* Cover */}
+      <View style={styles.cover}>
+        <BookOpen size={32} color="rgba(188,233,85,0.70)" />
+      </View>
+
+      <View style={styles.cardBody}>
+        {/* Eyebrow */}
+        <Text style={styles.eyebrow}>
+          {row.batchName || 'BIBLE SCHOOL'}
+        </Text>
+
+        {/* Title */}
+        <Text style={styles.courseTitle} numberOfLines={2}>{row.title}</Text>
+
+        {/* Subject count */}
+        {row.subjectCount > 0 && (
+          <View style={styles.metaRow}>
+            <Layers size={12} color={colors.bodyGreen} />
+            <Text style={styles.metaText}>
+              {row.subjectCount} subject{row.subjectCount !== 1 ? 's' : ''}
+            </Text>
+          </View>
+        )}
+
+        {/* Pending state */}
+        {isPend && (
+          <Text style={styles.pendingText}>Awaiting admin approval</Text>
+        )}
+
+        {/* In-progress state */}
+        {tab === 'inProgress' && (
+          <View style={styles.progressWrap}>
+            <Progress pct={pct} />
+          </View>
+        )}
+
+        {/* CTA button */}
+        {!isPend && (
+          <View style={styles.btnRow}>
+            <Button
+              variant={tab === 'inProgress' ? 'lime' : 'primary'}
+              size="sm"
+              onPress={onPress}
+              rightIcon={
+                tab === 'inProgress'
+                  ? <ChevronRight size={14} color={colors.primary} />
+                  : undefined
+              }
+            >
+              {tab === 'inProgress' ? `${pct}% · Continue` : 'Start course'}
+            </Button>
+          </View>
+        )}
+      </View>
+    </Pressable>
+  );
+}
+
 const createStyles = (colors: Colors) => StyleSheet.create({
-  body:       { padding: 16, gap: 14, paddingBottom: 100 },
-  statsCard: {
-    padding: 16, borderRadius: 16,
-    backgroundColor: colors.brand,
-    overflow: 'hidden', position: 'relative',
-  },
-  statsGlow: {
-    position: 'absolute', top: -30, right: -40,
-    width: 160, height: 160, borderRadius: 80,
-    backgroundColor: 'rgba(188,233,85,0.08)',
-  },
-  statsRow:   { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  statsLabel: { fontSize: 11, color: 'rgba(255,255,255,0.65)', fontWeight: '700', letterSpacing: 0.6 },
-  statsValue: { fontSize: 24, fontWeight: '700', color: colors.white, letterSpacing: -0.5, marginTop: 4 },
-  statsSub:   { fontSize: 12, color: 'rgba(255,255,255,0.65)', marginTop: 6 },
-  flameBox: {
-    width: 48, height: 48, borderRadius: 14,
-    backgroundColor: 'rgba(188,233,85,0.16)',
-    alignItems: 'center', justifyContent: 'center',
-  },
-  card: {
-    flexDirection: 'row', alignItems: 'flex-start', gap: 12,
-    padding: 14, borderRadius: 16,
+  body: { padding: 16, gap: 14, paddingBottom: 40 },
+
+  statsRow: {
+    flexDirection: 'row',
     backgroundColor: colors.surface,
-    borderColor: colors.stroke, borderWidth: 1,
-    ...shadows.xs,
+    borderRadius: 16,
+    borderColor: colors.stroke,
+    borderWidth: 1,
+    overflow: 'hidden',
   },
-  cardIcon: {
-    width: 40, height: 40, borderRadius: 12,
+  statCard: {
+    flex: 1,
+    paddingVertical: 14,
+    alignItems: 'center',
+    gap: 2,
+    borderRightWidth: StyleSheet.hairlineWidth,
+    borderRightColor: colors.stroke,
+  },
+  statValue: { fontSize: 18, fontWeight: '800', color: colors.primary },
+  statLabel: { fontSize: 10, fontWeight: '600', color: colors.bodyGreen },
+
+  list: { gap: 12 },
+
+  card: {
+    borderRadius: 16,
+    overflow: 'hidden',
+    backgroundColor: colors.surface,
+    borderColor: colors.stroke,
+    borderWidth: 1,
+    flexDirection: 'row',
+  },
+  cover: {
+    width: 90,
     backgroundColor: colors.brand,
-    alignItems: 'center', justifyContent: 'center',
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 120,
   },
-  cardTitle:    { fontSize: 14, fontWeight: '700', color: colors.primary },
-  cardMeta:     { fontSize: 11, color: colors.bodyGreen },
-  metaRow:      { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  pendingBadge: { fontSize: 11, color: colors.warning, fontWeight: '600' },
+  cardBody: {
+    flex: 1,
+    padding: 14,
+    gap: 6,
+  },
+
+  eyebrow: {
+    fontSize: 9,
+    fontWeight: '700',
+    letterSpacing: 0.8,
+    textTransform: 'uppercase',
+    color: colors.bodyGreen,
+  },
+  courseTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: colors.primary,
+    letterSpacing: -0.2,
+    lineHeight: 20,
+  },
+  metaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  metaText: { fontSize: 11, color: colors.bodyGreen },
+
+  pendingText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.warning,
+    paddingTop: 2,
+  },
+
+  progressWrap: { marginTop: 4 },
+
+  btnRow: { marginTop: 6 },
 });

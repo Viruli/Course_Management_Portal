@@ -1,14 +1,14 @@
 import { apiFetch, ApiResult } from './api';
 
 export interface ApiSubjectProgress {
-  studentUid:       string;
-  subjectId:        string;
-  courseId:         string;
-  semesterId:       string;
-  state:            'not_started' | 'in_progress' | 'completed';
-  completionSource?: 'manual' | 'auto';
-  completedAt?:     string;
-  lastAccessedAt?:  string;
+  id:              string;            // "studentUid_subjectId"
+  studentUid:      string;
+  subjectId:       string;
+  courseId:        string;
+  semesterId:      string;
+  state:           'not_started' | 'in_progress' | 'completed';
+  completedAt:     string | null;
+  lastAccessedAt:  string | null;
 }
 
 export interface ApiCourseProgress {
@@ -21,10 +21,10 @@ export interface ApiCourseProgress {
   lastAccessedSubjectId:  string | null;
 }
 
+// Backend only needs courseId + semesterId — batchId is NOT in the progress service API
 export interface ProgressPayload {
   courseId:   string;
   semesterId: string;
-  batchId?:   string;   // required by API v2.3; screens pass this from Sprint 3
 }
 
 export function markSubjectComplete(
@@ -41,10 +41,10 @@ export function markSubjectComplete(
 export function updateLastAccessed(
   subjectId: string,
   payload: ProgressPayload,
-): Promise<ApiResult<{ subjectId: string; lastAccessedAt: string }>> {
-  return apiFetch(`/progress/subjects/${subjectId}/access`, {
+): Promise<ApiResult<ApiSubjectProgress>> {
+  return apiFetch<ApiSubjectProgress>(`/progress/subjects/${subjectId}/access`, {
     method: 'POST',
-    body:   payload,   // courseId + semesterId both required
+    body:   payload,
     tag:    'progress.access',
   });
 }

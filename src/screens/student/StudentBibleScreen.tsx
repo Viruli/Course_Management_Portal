@@ -14,7 +14,7 @@ import { SearchField } from '../../components/SearchField';
 import { Progress } from '../../components/Progress';
 import { EmptyState } from '../../components/EmptyState';
 import { Badge } from '../../components/Badge';
-import { listCourses, ApiCourse } from '../../services/courses';
+import { listCourses, getCourseById, ApiCourse } from '../../services/courses';
 import { listMyEnrollments, enrollmentStatus, ApiEnrollment } from '../../services/studentEnrollments';
 import { getCourseProgress, ApiCourseProgress } from '../../services/progress';
 import { getMyRoleRequests, ApiRoleRequest } from '../../services/roleRequests';
@@ -30,20 +30,23 @@ type MineTab = 'progress' | 'enrolled' | 'done';
 
 
 interface Props {
-  onCourse: (c: Course | string) => void;
+  refreshToken?:    number;
+  onCourse:         (c: Course | string) => void;
   onEnrolledCourse: (c: Course | string, batchId?: string) => void;
-  onContinue: () => void;
-  onRoleRequest?: () => void;
+  onContinue:       () => void;
+  onRoleRequest?:   () => void;
 }
 
 
 
-export function StudentBibleScreen({ onCourse, onEnrolledCourse, onContinue, onRoleRequest }: Props) {
+export function StudentBibleScreen({ refreshToken, onCourse, onEnrolledCourse, onContinue, onRoleRequest }: Props) {
   const colors = useColors();
   const styles = useThemedStyles(createStyles);
 
-  const [tab,          setTab]          = useState<SubTab>('continue');
-  const [mineTab,      setMineTab]      = useState<MineTab>('progress');
+  const [tab,              setTab]              = useState<SubTab>('continue');
+  const [mineTab,          setMineTab]          = useState<MineTab>('progress');
+  // Optimistic "started" set — courses move to In Progress immediately when Start is tapped
+  const [startedCourseIds, setStartedCourseIds] = useState<Set<string>>(new Set());
 
   // Enrollments + progress (for continue / mine tabs)
   const [enrollments,  setEnrollments]  = useState<ApiEnrollment[]>([]);
@@ -57,7 +60,7 @@ export function StudentBibleScreen({ onCourse, onEnrolledCourse, onContinue, onR
   const [loadingBrowse,setLoadingBrowse]= useState(false);
   const [q,            setQ]            = useState('');
 
-  // Load enrollments + progress when any learning tab is active
+  // Load enrollments + progress when any learning tab is active OR when focus returns
   useEffect(() => {
     if (tab === 'browse') return;
     let cancelled = false;
@@ -76,6 +79,26 @@ export function StudentBibleScreen({ onCourse, onEnrolledCourse, onContinue, onR
           const items: ApiEnrollment[] = Array.isArray(raw) ? raw : (raw?.items ?? []);
           setEnrollments(items);
           approved = items.filter((e) => enrollmentStatus(e) === 'approved');
+
+          // Populate titleMap: use embedded name first, fetch missing titles in parallel
+          const tmap: Record<string, string> = {};
+          const idsWithTitle = new Set<string>();
+          for (const e of items) {
+            const known = e.courseName ?? e.courseTitle ?? null;
+            if (known) { tmap[e.courseId] = known; idsWithTitle.add(e.courseId); }
+          }
+          const uniqueIds = [...new Set(items.map((e) => e.courseId))];
+          const missingIds = uniqueIds.filter((id) => !idsWithTitle.has(id));
+          const fetchResults = await Promise.allSettled(
+            missingIds.map((id) => getCourseById(id)),
+          );
+          fetchResults.forEach((r, i) => {
+            if (r.status === 'fulfilled') {
+              const c = r.value.data;
+              tmap[missingIds[i]] = c.title ?? (c as any).name ?? '';
+            }
+          });
+          setTitleMap(tmap);
         }
         if (roleRes.status === 'fulfilled') {
           const raw = roleRes.value.data as any;
@@ -97,7 +120,7 @@ export function StudentBibleScreen({ onCourse, onEnrolledCourse, onContinue, onR
     };
     load();
     return () => { cancelled = true; };
-  }, [tab]);
+  }, [tab, refreshToken]); // refreshToken triggers refetch when returning from lessons
 
   // Load courses for browse tab
   useEffect(() => {
@@ -132,11 +155,15 @@ export function StudentBibleScreen({ onCourse, onEnrolledCourse, onContinue, onR
   const approvedEnrollments = enrollments.filter((e) => enrollmentStatus(e) === 'approved');
   const inProgressEnrollments = approvedEnrollments.filter((e) => {
     const p = progressMap[e.courseId];
-    return !p || (p.completionPercent > 0 && p.completionPercent < 100);
+    // In progress: optimistically started by user, OR has real progress (any access or > 0%)
+    if (startedCourseIds.has(e.courseId)) return true;
+    return p && p.completionPercent < 100 && (p.completionPercent > 0 || p.lastAccessedSubjectId != null);
   });
   const notStartedEnrollments = approvedEnrollments.filter((e) => {
     const p = progressMap[e.courseId];
-    return p && p.completionPercent === 0;
+    // Not started: not optimistically started, no progress record, or never accessed
+    if (startedCourseIds.has(e.courseId)) return false;
+    return !p || (p.completionPercent === 0 && !p.lastAccessedSubjectId);
   });
   const doneEnrollments = approvedEnrollments.filter((e) => {
     const p = progressMap[e.courseId];
@@ -332,6 +359,11 @@ export function StudentBibleScreen({ onCourse, onEnrolledCourse, onContinue, onR
                     progress={progressMap[e.courseId]}
                     done={mineTab === 'done'}
                     onPress={() => onEnrolledCourse(e.courseId, e.batchId ?? undefined)}
+                    onStart={mineTab === 'enrolled' ? () => {
+                      // Move card to In Progress tab immediately (optimistic)
+                      setStartedCourseIds((prev) => new Set([...prev, e.courseId]));
+                      setMineTab('progress');
+                    } : undefined}
                   />
                 ))}
               </View>
@@ -425,7 +457,7 @@ export function StudentBibleScreen({ onCourse, onEnrolledCourse, onContinue, onR
                 <RoleRequestCard key={r.id} req={r} />
               ))}
               {enrollments
-                .filter((e) => ['pending','rejected','withdrawn'].includes(enrollmentStatus(e)))
+                .filter((e) => ['pending','approved','rejected','withdrawn'].includes(enrollmentStatus(e)))
                 .map((e) => (
                   <EnrollmentRequestCard
                     key={e.id}
@@ -444,12 +476,13 @@ export function StudentBibleScreen({ onCourse, onEnrolledCourse, onContinue, onR
 
 // ── Course progress card ──────────────────────────────────────────────────────
 function CourseProgressCard({
-  title, batchName, progress, onPress, done,
+  title, batchName, progress, onPress, onStart, done,
 }: {
   title:      string;
   batchName?: string;
   progress?:  ApiCourseProgress;
   onPress:    () => void;
+  onStart?:   () => void;   // present on Enrolled tab cards
   done?:      boolean;
 }) {
   const colors = useColors();
@@ -475,7 +508,17 @@ function CourseProgressCard({
             <CheckCircle2 size={11} color={colors.successDeep} />
             <Text style={styles.doneChipText}>Completed</Text>
           </View>
+        ) : onStart ? (
+          // Enrolled tab — always show Start button (ignore progress record at 0%)
+          <Pressable
+            style={styles.startBtn}
+            onPress={(e) => { e.stopPropagation?.(); onStart(); }}
+            hitSlop={8}
+          >
+            <Text style={styles.startBtnText}>▶  Start</Text>
+          </Pressable>
         ) : progress ? (
+          // In Progress tab — show progress bar
           <View style={styles.progressBarRow}>
             <Progress pct={pct} showLabel={false} />
             <Text style={styles.progressPct}>{Math.round(pct)}%</Text>
@@ -619,6 +662,14 @@ const createStyles = (colors: Colors) => StyleSheet.create({
   progressPct:    { fontSize: 11, fontWeight: '700', color: colors.primary, width: 32, textAlign: 'right' },
   doneChip:       { flexDirection: 'row', alignItems: 'center', gap: 4 },
   doneChipText:   { fontSize: 11, fontWeight: '700', color: colors.successDeep },
+  startBtn: {
+    alignSelf: 'flex-start',
+    paddingHorizontal: 14, paddingVertical: 7,
+    borderRadius: 9999,
+    backgroundColor: colors.accent,
+    marginTop: 4,
+  },
+  startBtnText: { fontSize: 12, fontWeight: '800', color: colors.primary },
 
   // Week card
   weekCard:     { marginHorizontal: 16, marginTop: 12, backgroundColor: colors.brand, borderRadius: 16, padding: 14, gap: 12, overflow: 'hidden' },

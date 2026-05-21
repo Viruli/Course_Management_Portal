@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { Check, X, Clock, CheckCheck, GraduationCap, BookOpen, CalendarDays } from 'lucide-react-native';
@@ -47,14 +47,18 @@ export function ApprovalsScreen() {
   const [processingId, setProcessingId] = useState<string | null>(null);
   const [rejectTarget, setRejectTarget] = useState<{ id: string; name: string; kind: RejectKind } | null>(null);
 
-  // Refetch BOTH queues on every focus — bottom-tab screens stay mounted, so
-  // plain useEffect would miss new requests submitted after the first load.
+  // Refetch BOTH queues on every focus
   useFocusEffect(
     useCallback(() => {
       fetchRegistrations('pending');
       fetchEnrollments();
     }, [fetchRegistrations, fetchEnrollments]),
   );
+
+  // Also refetch enrollments whenever the admin switches to the enrolments tab
+  useEffect(() => {
+    if (queueTab === 'enrolments') fetchEnrollments();
+  }, [queueTab]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const enrCounts = useMemo(() => ({
     pending:  enrolments.filter((e) => e.state === 'pending').length,
@@ -239,6 +243,8 @@ export function ApprovalsScreen() {
               Approve all pending
             </Button>
           ) : null}
+
+          <DebugPanel tags={['enrollments.list']} title="Enrollments debug" />
 
           {loadingEnrolments ? (
             <ActivityIndicator color={colors.primary} style={{ marginTop: 32 }} />

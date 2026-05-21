@@ -15,6 +15,7 @@ import {
 } from '../../services/studentEnrollments';
 import { ApiError } from '../../services/api';
 import { toast } from '../../store/uiStore';
+import { DebugPanel } from '../../components/DebugPanel';
 import type { Colors } from '../../theme/colors';
 import { useColors, useThemedStyles } from '../../theme/useThemedStyles';
 
@@ -39,14 +40,20 @@ function fmtDate(iso: string): string {
 type BatchStatus = 'active' | 'upcoming' | 'closed';
 
 function getBatchStatus(batch: ApiCourseBatch): BatchStatus {
-  if (batch.state !== 'open') return 'closed';
-  const now   = new Date();
-  const start = new Date(batch.intakeStart);
-  const end   = new Date(batch.intakeEnd);
-  // Allow the full end day
-  end.setHours(23, 59, 59, 999);
-  if (now < start) return 'upcoming';
-  if (now > end)   return 'closed';
+  const state = ((batch as any).state ?? (batch as any).status ?? '').toLowerCase();
+  // If backend explicitly marks as non-open, treat as closed/upcoming
+  if (state && state !== 'open') return 'closed';
+
+  // Check intake window dates (only if both fields are present)
+  if (batch.intakeStart && batch.intakeEnd) {
+    const now   = new Date();
+    const start = new Date(batch.intakeStart);
+    const end   = new Date(batch.intakeEnd);
+    end.setHours(23, 59, 59, 999);
+    if (now < start) return 'upcoming';
+    if (now > end)   return 'closed';
+  }
+
   return 'active';
 }
 
@@ -201,6 +208,7 @@ export function BatchSelectScreen({ route, navigation }: Props) {
             })}
           </>
         )}
+        <DebugPanel tags={['batches.list', 'enrollment.enroll']} title="Batch & enroll debug" />
       </ScrollView>
 
       {/* Sticky footer — only rendered when there are batches */}
