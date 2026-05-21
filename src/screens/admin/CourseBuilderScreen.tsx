@@ -22,7 +22,6 @@ import {
 import {
   createSubject, updateSubject, deleteSubject,
   listLessons,
-  youtubeIdFromInput,
 } from '../../services/subjects';
 import { listSemesters } from '../../services/semesters';
 import {
@@ -50,10 +49,11 @@ export function CourseBuilderScreen({ route, navigation }: Props) {
   const loadExisting   = useCourseBuilderStore((s) => s.loadExisting);
   const loadFullCourse = useCourseBuilderStore((s) => s.loadFullCourse);
   const { setTitle, setDescription, setCoverImageUrl,
-          addSemester, renameSemester, removeSemester,
-          addSubject, renameSubject, removeSubject, removeLesson } = useCourseBuilderStore();
+          addSemester, renameSemester, patchSemester, removeSemester,
+          addSubject, renameSubject, patchSubject, removeSubject, removeLesson } = useCourseBuilderStore();
 
-  const [expanded,   setExpanded]   = useState<Record<string, boolean>>({});
+  const [expanded,        setExpanded]        = useState<Record<string, boolean>>({});
+  const [expandedSubject, setExpandedSubject] = useState<Record<string, boolean>>({});
   const [actionId,   setActionId]   = useState<string | null>(null);  // in-flight ID
   const [publishing, setPublishing] = useState(false);
   const [hydrating,  setHydrating]  = useState(false);
@@ -109,24 +109,24 @@ export function CourseBuilderScreen({ route, navigation }: Props) {
             lessons = lesRes.data ?? [];
           } catch { /* no lessons for this subject */ }
           return {
-            id:    apiSub.id,
-            title: apiSub.title ?? apiSub.name ?? '',
+            id:             apiSub.id,
+            title:          apiSub.title ?? apiSub.name ?? '',
+            description:    apiSub.description ?? '',
+            youtubeVideoId: apiSub.youtubeVideoId ?? null,
             lessons: lessons.map((l) => ({
               id:          l.id,
               title:       l.title ?? '',
               description: l.description ?? '',
-              // Spec §9.5: video lives in `youtubeVideoId` (raw 11-char ID).
-              // Legacy `url` field is kept as a fallback for backends still in
-              // transition. The local builder field stores whichever the API
-              // gave us — `extractYoutubeId` handles both bare IDs and URLs.
               url:         l.youtubeVideoId ?? l.url ?? '',
               attachments: [],
             })),
           };
         }));
         return {
-          id:    apiSem.id,
-          title: apiSem.title ?? apiSem.name ?? '',
+          id:       apiSem.id,
+          title:    apiSem.title ?? apiSem.name ?? '',
+          openDate: apiSem.openDate ?? null,
+          endDate:  apiSem.endDate  ?? null,
           subjects: builderSubjects,
         };
       }));
@@ -178,7 +178,6 @@ export function CourseBuilderScreen({ route, navigation }: Props) {
   const [subModal,  setSubModal]  = useState<{ semesterId: string } | null>(null);
   const [subTitle,  setSubTitle]  = useState('');
   const [subDesc,   setSubDesc]   = useState('');
-  const [subUrl,    setSubUrl]    = useState('');
   const [subError,  setSubError]  = useState('');
   const [subSaving, setSubSaving] = useState(false);
 
@@ -338,6 +337,16 @@ export function CourseBuilderScreen({ route, navigation }: Props) {
     updateSemester(semesterId, { title }).catch(() => {});
   };
 
+  const onUpdateSemesterDates = (semesterId: string, field: 'openDate' | 'endDate', value: string) => {
+    patchSemester(semesterId, { [field]: value || null });
+    updateSemester(semesterId, { [field]: value || undefined }).catch(() => {});
+  };
+
+  const onUpdateSubjectDescription = (semId: string, subId: string, value: string) => {
+    patchSubject(semId, subId, { description: value });
+    updateSubject(subId, { description: value }).catch(() => {});
+  };
+
   const onRemoveSemester = async (semesterId: string) => {
     setActionId(semesterId);
     try { await deleteSemester(semesterId); removeSemester(semesterId); }
@@ -347,7 +356,7 @@ export function CourseBuilderScreen({ route, navigation }: Props) {
 
   const onOpenSubjectModal = (semesterId: string) => {
     setSubModal({ semesterId });
-    setSubTitle(''); setSubDesc(''); setSubUrl(''); setSubError('');
+    setSubTitle(''); setSubDesc(''); setSubError('');
   };
 
   const onSubmitSubject = async () => {
@@ -359,15 +368,6 @@ export function CourseBuilderScreen({ route, navigation }: Props) {
         title:       subTitle.trim(),
         description: subDesc.trim(),
       };
-      if (subUrl.trim()) {
-        const id = youtubeIdFromInput(subUrl.trim());
-        if (!id) {
-          setSubError("That doesn't look like a valid YouTube URL or ID.");
-          setSubSaving(false);
-          return;
-        }
-        payload.youtubeVideoId = id;
-      }
       const r = await createSubject(subModal.semesterId, payload);
       addSubject(subModal.semesterId, r.data.id, r.data.title);
       setSubModal(null);
@@ -694,13 +694,36 @@ export function CourseBuilderScreen({ route, navigation }: Props) {
 
                     {isOpen && (
                       <View style={styles.semesterBody}>
+
+                        {/* ── Semester date fields ─────────────────────── */}
+                        <View style={styles.semDateRow}>
+                          <View style={styles.semDateField}>
+                            <Text style={styles.semDateLabel}>Open date</Text>
+                            <DatePickerInput
+                              value={(sem as any).openDate ?? ''}
+                              onChange={(v) => onUpdateSemesterDates(sem.id, 'openDate', v)}
+                              placeholder="YYYY-MM-DD"
+                            />
+                          </View>
+                          <View style={styles.semDateField}>
+                            <Text style={styles.semDateLabel}>End date</Text>
+                            <DatePickerInput
+                              value={(sem as any).endDate ?? ''}
+                              onChange={(v) => onUpdateSemesterDates(sem.id, 'endDate', v)}
+                              placeholder="YYYY-MM-DD"
+                            />
+                          </View>
+                        </View>
+
                         {sem.subjects.length === 0 ? (
                           <View style={styles.subjectEmpty}>
                             <Hash size={12} color={colors.muted} />
                             <Text style={styles.subjectEmptyText}>No subjects yet</Text>
                           </View>
                         ) : (
-                          sem.subjects.map((sub) => (
+                          sem.subjects.map((sub) => {
+                            const subExpanded = !!expandedSubject[sub.id];
+                            return (
                             <View key={sub.id} style={styles.subject}>
                               <View style={styles.subjectHead}>
                                 <View style={styles.subjectIco}>
@@ -715,11 +738,34 @@ export function CourseBuilderScreen({ route, navigation }: Props) {
                                 />
                                 <Pressable
                                   hitSlop={8}
+                                  onPress={() => setExpandedSubject((p) => ({ ...p, [sub.id]: !subExpanded }))}
+                                  style={styles.subjectEditBtn}
+                                >
+                                  <Pencil size={13} color={subExpanded ? colors.primary : colors.muted} />
+                                </Pressable>
+                                <Pressable
+                                  hitSlop={8}
                                   onPress={() => onRemoveSubject(sem.id, sub.id)}
                                 >
                                   <Trash2 size={14} color={colors.muted} />
                                 </Pressable>
                               </View>
+
+                              {/* ── Subject detail fields (expand on pencil tap) ── */}
+                              {subExpanded && (
+                                <View style={styles.subjectDetails}>
+                                  <Text style={styles.subDetailLabel}>Description</Text>
+                                  <TextInput
+                                    value={(sub as any).description ?? ''}
+                                    onChangeText={(v) => onUpdateSubjectDescription(sem.id, sub.id, v)}
+                                    placeholder="Subject description…"
+                                    placeholderTextColor={colors.muted}
+                                    style={styles.subDetailInput}
+                                    multiline
+                                    numberOfLines={3}
+                                  />
+                                </View>
+                              )}
 
                               {sub.lessons.map((lesson, i) => (
                                 <Pressable
@@ -756,7 +802,8 @@ export function CourseBuilderScreen({ route, navigation }: Props) {
                                 <Text style={styles.addLineText}>Add lesson</Text>
                               </Pressable>
                             </View>
-                          ))
+                            );
+                          })
                         )}
 
                         <Pressable
@@ -940,16 +987,6 @@ export function CourseBuilderScreen({ route, navigation }: Props) {
               multiline
               maxLength={2000}
             />
-            <TextInput
-              style={subStyles.input}
-              value={subUrl}
-              onChangeText={(t) => { setSubUrl(t); setSubError(''); }}
-              placeholder="YouTube URL or video ID (optional)"
-              placeholderTextColor="#999"
-              autoCapitalize="none"
-              autoCorrect={false}
-              keyboardType="url"
-            />
             {subError ? <Text style={subStyles.error}>{subError}</Text> : null}
             <Button full disabled={subSaving} onPress={onSubmitSubject}>
               {subSaving ? 'Adding…' : 'Add subject'}
@@ -1079,7 +1116,13 @@ const createStyles = (colors: Colors) => StyleSheet.create({
     backgroundColor: colors.surface,
     borderRadius: 12, padding: 10, gap: 6,
   },
+  // Semester date row
+  semDateRow:   { flexDirection: 'row', gap: 8, marginBottom: 10 },
+  semDateField: { flex: 1, gap: 4 },
+  semDateLabel: { fontSize: 10, fontWeight: '600', color: 'rgba(255,255,255,0.55)', textTransform: 'uppercase', letterSpacing: 0.6 },
+
   subjectHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  subjectEditBtn: { padding: 2 },
   subjectIco: {
     width: 26, height: 26, borderRadius: 8,
     backgroundColor: colors.lightGray,
@@ -1087,6 +1130,17 @@ const createStyles = (colors: Colors) => StyleSheet.create({
   },
   subjectTitle: {
     flex: 1, fontSize: 13, fontWeight: '700', color: colors.primary, padding: 0,
+  },
+  subjectDetails: {
+    marginTop: 8, paddingTop: 8, gap: 6,
+    borderTopColor: colors.stroke2, borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  subDetailLabel: { fontSize: 10, fontWeight: '600', color: colors.muted, textTransform: 'uppercase', letterSpacing: 0.6 },
+  subDetailInput: {
+    fontSize: 13, color: colors.primary, padding: 8,
+    backgroundColor: colors.pageBg, borderRadius: 8,
+    borderColor: colors.stroke, borderWidth: 1,
+    textAlignVertical: 'top',
   },
   subjectEmpty: {
     flexDirection: 'row', alignItems: 'center', gap: 6,

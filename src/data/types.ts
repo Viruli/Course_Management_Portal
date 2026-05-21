@@ -114,7 +114,7 @@ export type Role = 'public' | 'member' | 'student' | 'leader' | 'g12' | 'admin' 
 
 // ─── User management (Super Admin only) ──────────────────────────────────
 
-export type AppRole = 'student' | 'admin' | 'super';
+export type AppRole = 'member' | 'student' | 'leader' | 'g12' | 'admin' | 'super';
 export type AccountStatus = 'pending' | 'active' | 'suspended';
 
 export interface AppUser {

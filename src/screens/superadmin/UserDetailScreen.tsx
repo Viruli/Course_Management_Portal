@@ -49,8 +49,6 @@ export function UserDetailScreen({ route, navigation }: Props) {
   const styles = useThemedStyles(createStyles);
   const { uid } = route.params;
   const user      = useUsersStore((s) => s.users.find((u) => u.uid === uid));
-  const currentSuper = useUsersStore((s) => s.users.find((u) => u.role === 'super'));
-  const changeRole = useUsersStore((s) => s.changeRole);
   const approve   = useUsersStore((s) => s.approve);
   const suspend   = useUsersStore((s) => s.suspend);
   const reinstate = useUsersStore((s) => s.reinstate);
@@ -61,8 +59,8 @@ export function UserDetailScreen({ route, navigation }: Props) {
   const [apiLoading,   setApiLoading]   = useState(true);
   const [suspending,   setSuspending]   = useState(false);
   const [reactivating, setReactivating] = useState(false);
-  const [promoting,         setPromoting]         = useState(false);
-  const [showPromoteModal,  setShowPromoteModal]  = useState(false);
+  const [promoting,      setPromoting]      = useState(false);
+  const [confirmingRole, setConfirmingRole] = useState(false);
   // Tracks an in-flight cell-role promotion (G12 / Leader) so each button
   // gets its own loading state without blocking the other.
   const [promotingCellRole, setPromotingCellRole] = useState<'g12' | 'leader' | null>(null);
@@ -133,16 +131,10 @@ export function UserDetailScreen({ route, navigation }: Props) {
   const handlePromoteCellRole = async (role: 'g12' | 'leader') => {
     setPromotingCellRole(role);
     try {
-      const result = await patchUserRoles(uid, { add: [role] });
-      // The API returns the additive roles[] array. Prefer the most senior
-      // role in the response for the local single-role chip; falls back to
-      // the role we just added.
-      const updatedRoles = result.data.roles ?? [];
-      const displayRole = updatedRoles.length > 0
-        ? updatedRoles[updatedRoles.length - 1]
-        : role;
-      setApiUser((prev) => prev ? { ...prev, role: displayRole } : prev);
-      user && changeRole(user.uid, role as AppRole);
+      await patchUserRoles(uid, { add: [role] });
+      // Backend returns 204 with no body — use the role we just promoted to
+      // directly rather than reading from the null response.
+      setApiUser((prev) => prev ? { ...prev, role } : prev);
       const label = role === 'g12' ? 'G12 Leader' : 'Leader';
       toast.success(`${apiUser?.firstName ?? user?.name ?? 'User'} promoted to ${label}.`);
     } catch (err) {
@@ -195,7 +187,6 @@ export function UserDetailScreen({ route, navigation }: Props) {
   // Roles an admin can manage (suspend / reactivate / approve).
   // Super admin accounts are excluded — suspending the only super admin would lock the platform.
   const ADMIN_MANAGEABLE: DisplayRole[] = ['member', 'student', 'leader', 'g12'];
-  const isViewingStudent  = appRole === 'student';
   const canManageAccount  =
     appRole !== 'super' &&
     (currentRole === 'super' || (currentRole === 'admin' && ADMIN_MANAGEABLE.includes(appRole)));
@@ -203,10 +194,13 @@ export function UserDetailScreen({ route, navigation }: Props) {
 
   // useMemo is a hook — must be here, before any early returns.
   const suggestedRole: AppRole | null = useMemo(() => {
-    if (appRole === 'student') return 'admin';
-    if (appRole === 'admin')   return 'super';
+    if (appRole === 'member')  return 'student';
+    if (appRole === 'student') return currentRole === 'super' ? 'admin' : 'leader';
+    if (appRole === 'leader')  return 'g12';
+    if (appRole === 'g12')     return currentRole === 'super' ? 'admin' : null;
+    if (appRole === 'admin')   return currentRole === 'super' ? 'super' : null;
     return null;
-  }, [appRole]);
+  }, [appRole, currentRole]);
 
   // ── Early returns (all hooks already called above) ─────────────────────────
   if (apiLoading) {
@@ -231,45 +225,43 @@ export function UserDetailScreen({ route, navigation }: Props) {
 
   // ── Handlers (non-hook) ────────────────────────────────────────────────────
 
-  const handleConfirmPromote = async () => {
-    setShowPromoteModal(false);
-    setPromoting(true);
-    try {
-      await promoteToAdmin(uid);
-      user && changeRole(user.uid, 'admin');
-      toast.success(`${displayName} promoted to admin.`);
-      navigation.goBack();
-    } catch (err) {
-      if (err instanceof ApiError) {
-        if (err.code === 'INVALID_ROLE') toast.error('Only student accounts can be promoted to admin.');
-        else if (err.code === 'USER_NOT_FOUND') toast.error('User not found.');
-        else toast.error(err.message);
-      } else {
-        toast.error('Something went wrong. Please try again.');
-      }
-    } finally {
-      setPromoting(false);
-    }
-  };
-
   const handleRoleChosen = (newRole: AppRole) => {
-    if (!user) return;
     setSheetOpen(false);
-    if (newRole === user.role) return;
+    if ((newRole as string) === appRole) return;
     requestAnimationFrame(() => setConfirmRole(newRole));
   };
 
-  const confirmRoleChange = () => {
-    if (!confirmRole || !user) return;
-    const willTransfer =
-      confirmRole === 'super' && !!currentSuper && currentSuper.uid !== user.uid;
-    const previousSuperName = currentSuper?.name;
-    changeRole(user.uid, confirmRole);
-    setConfirmRole(null);
-    if (willTransfer) {
-      toast.success(`${user.name} is now Super Admin. ${previousSuperName} demoted to Admin.`);
-    } else {
-      toast.success(`${user.name} is now ${roleMeta[confirmRole].label}.`);
+  const confirmRoleChange = async () => {
+    if (!confirmRole) return;
+    setConfirmingRole(true);
+    try {
+      if (confirmRole === 'admin') {
+        // Use the dedicated super-admin endpoint for promoting to admin
+        await promoteToAdmin(uid);
+      } else {
+        // All other role changes: add the target role via PATCH /users/:uid/roles
+        const apiRole = confirmRole === 'super' ? 'super_admin' : confirmRole;
+        await patchUserRoles(uid, { add: [apiRole] });
+      }
+      setApiUser((prev) => prev
+        ? { ...prev, role: confirmRole === 'super' ? 'super_admin' : confirmRole }
+        : prev);
+      const label = roleMeta[confirmRole]?.label ?? confirmRole;
+      toast.success(`${displayName} is now ${label}.`);
+      setConfirmRole(null);
+      navigation.goBack();
+    } catch (err) {
+      if (err instanceof ApiError) {
+        if (err.code === 'FORBIDDEN')        toast.error('You are not allowed to assign that role.');
+        else if (err.code === 'INVALID_ROLE') toast.error('This user cannot be assigned that role.');
+        else if (err.code === 'USER_NOT_FOUND') { toast.error('User not found.'); navigation.goBack(); }
+        else toast.error(err.message || 'Role change failed.');
+      } else {
+        toast.error('Could not change role. Please try again.');
+      }
+      setConfirmRole(null);
+    } finally {
+      setConfirmingRole(false);
     }
   };
 
@@ -345,7 +337,7 @@ export function UserDetailScreen({ route, navigation }: Props) {
           {canChangeRole && (
             <Pressable
               style={styles.changeRoleBtn}
-              onPress={() => isViewingStudent ? setShowPromoteModal(true) : setSheetOpen(true)}
+              onPress={() => setSheetOpen(true)}
             >
               <Text style={styles.changeRoleText}>Change role</Text>
               {suggestedRole ? (
@@ -442,39 +434,6 @@ export function UserDetailScreen({ route, navigation }: Props) {
         />
       </ScrollView>
 
-      {/* Promote to admin confirmation modal */}
-      <Modal transparent animationType="fade" visible={showPromoteModal} onRequestClose={() => setShowPromoteModal(false)}>
-        <Pressable style={styles.dialogBackdrop} onPress={() => !promoting && setShowPromoteModal(false)}>
-          <Pressable style={styles.dialog} onPress={(e) => e.stopPropagation()}>
-            <View style={[styles.dialogIco, { backgroundColor: colors.successBg }]}>
-              <ShieldCheck size={24} color={colors.successDeep} />
-            </View>
-            <Text style={styles.dialogTitle}>Promote to Admin?</Text>
-            <Text style={styles.dialogBody}>
-              <Text style={{ fontWeight: '700' }}>{displayName}</Text>
-              {' '}will gain full admin access (course authoring, approvals) while keeping their existing student enrollments and progress.
-            </Text>
-            <View style={styles.dialogActions}>
-              <View style={{ flex: 1 }}>
-                <Button variant="secondary" full size="lg" disabled={promoting} onPress={() => setShowPromoteModal(false)}>
-                  Cancel
-                </Button>
-              </View>
-              <View style={{ flex: 1 }}>
-                <Button
-                  full size="lg"
-                  leftIcon={<ShieldCheck size={16} color={colors.white} />}
-                  disabled={promoting}
-                  onPress={handleConfirmPromote}
-                >
-                  {promoting ? 'Promoting…' : 'Promote'}
-                </Button>
-              </View>
-            </View>
-          </Pressable>
-        </Pressable>
-      </Modal>
-
       {/* Role selector bottom sheet */}
       <Modal
         transparent
@@ -489,22 +448,16 @@ export function UserDetailScreen({ route, navigation }: Props) {
               <Text style={styles.sheetTitle}>Change role</Text>
               <Text style={styles.sheetSub}>{displayName} · {displayEmail}</Text>
               <View style={{ gap: 8, marginTop: 14 }}>
-                {(['student', 'admin', 'super'] as DisplayRole[]).map((r) => {
+                {(['member', 'student', 'leader', 'g12', 'admin', 'super'] as DisplayRole[]).map((r) => {
                   const m = roleMeta[r];
                   const Icon = m.Icon;
-                  const isCurrent = (r as DisplayRole) === appRole;
-                  // For the Super Admin row, surface that the role is
-                  // exclusive and currently held by someone else.
-                  const isTransfer = r === 'super' && !!currentSuper && currentSuper.uid !== user?.uid;
+                  const isCurrent = r === appRole;
                   return (
                     <Pressable
                       key={r}
                       onPress={() => handleRoleChosen(r as AppRole)}
                       disabled={isCurrent}
-                      style={[
-                        styles.roleOption,
-                        isCurrent && { opacity: 0.55 },
-                      ]}
+                      style={[styles.roleOption, isCurrent && { opacity: 0.55 }]}
                     >
                       <View style={[styles.roleOptionIco, isCurrent && { backgroundColor: colors.lightGray }]}>
                         <Icon size={18} color={colors.primary} />
@@ -512,11 +465,6 @@ export function UserDetailScreen({ route, navigation }: Props) {
                       <View style={{ flex: 1 }}>
                         <Text style={styles.roleOptionLabel}>{m.label}</Text>
                         <Text style={styles.roleOptionDesc}>{m.desc}</Text>
-                        {isTransfer ? (
-                          <Text style={styles.roleOptionTransfer}>
-                            Currently held by {currentSuper!.name} — promoting transfers ownership.
-                          </Text>
-                        ) : null}
                       </View>
                       {isCurrent ? (
                         <Text style={styles.roleOptionCurrent}>Current</Text>
@@ -550,12 +498,13 @@ export function UserDetailScreen({ route, navigation }: Props) {
               <AlertTriangle size={24} color={colors.warning} />
             </View>
             <Text style={styles.dialogTitle}>
-              {confirmRole === 'super' && currentSuper && currentSuper.uid !== user?.uid
-                ? 'Transfer Super Admin?'
-                : confirmRole === 'admin' && appRole === 'student' ? 'Promote to Admin?'
-                : confirmRole === 'super' ? 'Promote to Super Admin?'
-                : confirmRole === 'student' ? 'Demote to Student?'
-                : 'Change role?'}
+              {confirmRole === 'admin'  ? 'Promote to Admin?'
+               : confirmRole === 'super'  ? 'Promote to Super Admin?'
+               : confirmRole === 'g12'    ? 'Promote to G12 Leader?'
+               : confirmRole === 'leader' ? 'Promote to Leader?'
+               : confirmRole === 'member' ? 'Change to Member?'
+               : confirmRole === 'student' ? 'Change to Student?'
+               : 'Change role?'}
             </Text>
             <Text style={styles.dialogBody}>
               {confirmRole && (
@@ -563,11 +512,10 @@ export function UserDetailScreen({ route, navigation }: Props) {
                   This changes <Text style={{ fontWeight: '700' }}>{displayName}</Text>'s role from{' '}
                   <Text style={{ fontWeight: '700' }}>{meta.label}</Text> to{' '}
                   <Text style={{ fontWeight: '700' }}>{roleMeta[confirmRole].label}</Text>.
-                  {confirmRole === 'admin' && '\n\nThey will gain access to course authoring and sign-up/enrolment approvals.'}
-                  {confirmRole === 'super' && currentSuper && currentSuper.uid !== user?.uid
-                    ? `\n\nOnly one Super Admin can exist. ${currentSuper.name} will be demoted to Admin.`
-                    : confirmRole === 'super' ? '\n\nThey will gain full platform oversight including user management.' : ''}
-                  {confirmRole === 'student' && '\n\nThey will lose all admin/super admin permissions.'}
+                  {confirmRole === 'admin'  && '\n\nThey will gain access to course authoring and approval queues.'}
+                  {confirmRole === 'super'  && '\n\nThey will gain full platform oversight including user management.'}
+                  {confirmRole === 'g12'    && '\n\nThey can create cells, oversee leaders, and file G12 reports.'}
+                  {confirmRole === 'leader' && '\n\nThey can run a cell group and file weekly reports.'}
                 </>
               )}
             </Text>
@@ -582,9 +530,10 @@ export function UserDetailScreen({ route, navigation }: Props) {
                   full
                   size="lg"
                   leftIcon={<Check size={16} color={colors.white} />}
+                  disabled={confirmingRole}
                   onPress={confirmRoleChange}
                 >
-                  Confirm
+                  {confirmingRole ? 'Saving…' : 'Confirm'}
                 </Button>
               </View>
             </View>

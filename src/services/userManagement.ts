@@ -106,11 +106,10 @@ export function createLeaderUser(
   });
 }
 
-// ─── PATCH /users/:uid/roles — API Reference v2.3.0 §4.3 ─────────────────────
-// (See `patchUserRoles` below.) The same empty-body validation gotcha that
-// affected suspendUser also affects the suspend/reject endpoints in
-// adminManagement.ts, registrations.ts, and enrollments.ts — see those files.
-
+// ─── PATCH /users/:uid/roles — deployed backend uses { role, action } shape ───
+// The spec doc says { add:[], remove:[] } but the deployed backend validates
+// for { "role": "leader", "action": "add" } instead. If multiple roles are
+// supplied, one request is fired per role sequentially.
 
 export interface PatchUserRolesBody {
   add?:    string[];
@@ -122,20 +121,24 @@ export interface PatchUserRolesResult {
   roles: string[];
 }
 
-export function patchUserRoles(
+export async function patchUserRoles(
   uid:  string,
   body: PatchUserRolesBody,
 ): Promise<ApiResult<PatchUserRolesResult>> {
-  // Per API Reference v2.3.0 §4.3, the body shape is `{ "add": [...], "remove": [...] }`.
-  // The backend's schema validator requires BOTH keys to be present (returns
-  // VALIDATION_ERROR "Request validation failed" otherwise). Default any
-  // missing key to an empty array.
-  return apiFetch<PatchUserRolesResult>(`/users/${uid}/roles`, {
-    method: 'PATCH',
-    body: {
-      add:    body.add    ?? [],
-      remove: body.remove ?? [],
-    },
-    tag:    'users.patchRoles',
-  });
+  const ops: { role: string; action: 'add' | 'remove' }[] = [
+    ...(body.add    ?? []).map((r) => ({ role: r, action: 'add'    as const })),
+    ...(body.remove ?? []).map((r) => ({ role: r, action: 'remove' as const })),
+  ];
+  if (ops.length === 0) {
+    throw new Error('patchUserRoles: at least one role must be in add or remove');
+  }
+  let last: ApiResult<PatchUserRolesResult> | undefined;
+  for (const op of ops) {
+    last = await apiFetch<PatchUserRolesResult>(`/users/${uid}/roles`, {
+      method: 'PATCH',
+      body:   { role: op.role, action: op.action },
+      tag:    'users.patchRoles',
+    });
+  }
+  return last!;
 }

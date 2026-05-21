@@ -21,7 +21,7 @@ import {
   ApiCourseDetail, ApiSemesterInTree,
 } from '../../services/courses';
 import { listSemesters } from '../../services/semesters';
-import { listSubjects, listLessons, youtubeIdFromInput, ApiLesson } from '../../services/subjects';
+import { listSubjects, listLessons, youtubeIdFromInput, youtubeUrlFromId, ApiLesson } from '../../services/subjects';
 import { ApiError } from '../../services/api';
 import { toast } from '../../store/uiStore';
 import { useCourseBuilderStore } from '../../store/courseBuilderStore';
@@ -142,7 +142,7 @@ export function CourseViewScreen({ courseId, navigation, onBack, onEdit }: Props
               // Spec §9.5: the API shape uses `youtubeVideoId` (raw 11-char ID).
               // The local builder field holds whatever the user typed (URL or
               // ID); extract the canonical ID before synthesising the API shape.
-              youtubeVideoId: youtubeIdFromInput(l.url) ?? null,
+              youtubeVideoId: (() => { const id = youtubeIdFromInput(l.url); return id ? youtubeUrlFromId(id) : null; })(),
               order:          lIdx + 1,
               deletedAt:      null,
               createdAt:      '',
@@ -494,9 +494,6 @@ function CurriculumTree({ semesters, navigation }: { semesters: SemesterRow[]; n
                           <Text style={styles.curSubjectCount}>
                             {sub.lessons.length} lesson{sub.lessons.length === 1 ? '' : 's'}
                           </Text>
-                          {(sub as any).youtubeVideoId ? (
-                            <PlayCircle size={12} color={colors.error} />
-                          ) : null}
                           <ChevronRight size={14} color="rgba(255,255,255,0.5)" />
                         </View>
                       </View>

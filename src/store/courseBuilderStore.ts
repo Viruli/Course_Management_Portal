@@ -43,11 +43,13 @@ interface State {
   // Semester
   addSemester: (id: string, title: string) => void;     // id + title from API response
   renameSemester: (semesterId: string, title: string) => void;
+  patchSemester: (semesterId: string, patch: Partial<Omit<BuilderSemester, 'id' | 'subjects'>>) => void;
   removeSemester: (semesterId: string) => void;
 
   // Subject
   addSubject: (semesterId: string, id: string, title: string) => void;
   renameSubject: (semesterId: string, subjectId: string, title: string) => void;
+  patchSubject: (semesterId: string, subjectId: string, patch: Partial<Omit<BuilderSubject, 'id' | 'lessons'>>) => void;
   removeSubject: (semesterId: string, subjectId: string) => void;
 
   // Lesson — id is the server-assigned lesson ID
@@ -107,6 +109,15 @@ export const useCourseBuilderStore = create<State>((set, get) => ({
         ),
       },
     })),
+  patchSemester: (semesterId, patch) =>
+    set((s) => ({
+      course: {
+        ...s.course,
+        semesters: s.course.semesters.map((sem) =>
+          sem.id === semesterId ? { ...sem, ...patch } : sem,
+        ),
+      },
+    })),
   removeSemester: (semesterId) =>
     set((s) => ({
       course: {
@@ -135,6 +146,20 @@ export const useCourseBuilderStore = create<State>((set, get) => ({
             ...sem,
             subjects: sem.subjects.map((sub) =>
               sub.id === subjectId ? { ...sub, title } : sub,
+            ),
+          },
+        ),
+      },
+    })),
+  patchSubject: (semesterId, subjectId, patch) =>
+    set((s) => ({
+      course: {
+        ...s.course,
+        semesters: s.course.semesters.map((sem) =>
+          sem.id !== semesterId ? sem : {
+            ...sem,
+            subjects: sem.subjects.map((sub) =>
+              sub.id === subjectId ? { ...sub, ...patch } : sub,
             ),
           },
         ),

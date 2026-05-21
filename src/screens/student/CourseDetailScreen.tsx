@@ -259,16 +259,26 @@ export function CourseDetailScreen({
             semesters.length === 0 ? (
               <EmptyState icon="BookOpen" title="No curriculum yet" body="Semesters and subjects will appear here once added." />
             ) : (
-              <CurriculumTree
-                semesters={semesters}
-                lessonsMap={lessonsMap}
-                enrolled={approved}
-                courseId={courseId}
-                onPlayActive={onPlay}
-                onSubject={onSubject
-                  ? (sub, semTitle) => onSubject(sub, semTitle, batchId)
-                  : undefined}
-              />
+              <>
+                {!approved && (
+                  <View style={styles.lockedBanner}>
+                    <Lock size={16} color={colors.muted} />
+                    <Text style={styles.lockedBannerText}>
+                      Enroll in this course to access lessons and subjects.
+                    </Text>
+                  </View>
+                )}
+                <CurriculumTree
+                  semesters={semesters}
+                  lessonsMap={lessonsMap}
+                  enrolled={approved}
+                  courseId={courseId}
+                  onPlayActive={onPlay}
+                  onSubject={approved && onSubject
+                    ? (sub, semTitle) => onSubject(sub, semTitle, batchId)
+                    : undefined}
+                />
+              </>
             )
           )}
 
@@ -351,7 +361,7 @@ function CurriculumTree({
       {semesters.map((sem: any, i: number) => {
         const semId     = sem.id ?? String(i);
         const status    = getSemStatus(sem);
-        const locked    = !enrolled && status !== 'active';
+        const locked    = !enrolled;
         const isOpen    = !locked && !!open[semId];
         const subjects  = sem.subjects ?? [];
         const semTitle  = sem.title ?? sem.name ?? `Semester ${i + 1}`;
@@ -560,6 +570,13 @@ const createStyles = (colors: Colors) => StyleSheet.create({
   lessonMeta:      { flexDirection: 'row', gap: 4, marginTop: 4 },
   lessonChip:      { flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 9999, backgroundColor: colors.surface },
   lessonChipText:  { fontSize: 9, fontWeight: '700', color: colors.bodyGreen },
+
+  lockedBanner: {
+    flexDirection: 'row', alignItems: 'center', gap: 8,
+    backgroundColor: colors.lightGray,
+    borderRadius: 10, padding: 12, marginBottom: 4,
+  },
+  lockedBannerText: { flex: 1, fontSize: 12, color: colors.muted, fontWeight: '500' },
 
   stickyBar: {
     position: 'absolute', left: 0, right: 0, bottom: 0,
