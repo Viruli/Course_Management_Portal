@@ -19,6 +19,7 @@ import {
   updateLesson as apiUpdateLesson,
   deleteLesson as apiDeleteLesson,
   youtubeIdFromInput,
+  youtubeUrlFromId,
 } from '../../services/subjects';
 import {
   uploadAttachment, deleteAttachment as apiDeleteAttachment,
@@ -144,7 +145,7 @@ export function LessonEditorScreen({ route, navigation }: Props) {
       // fields, so we cannot send the raw URL alongside.
       updateLessonLocal(semesterId, subjectId, lessonId!, { url: v });
       const extracted = youtubeIdFromInput(v);
-      if (extracted) patch({ youtubeVideoId: extracted });
+      if (extracted) patch({ youtubeVideoId: youtubeUrlFromId(extracted) });
     }
   };
 
@@ -168,7 +169,7 @@ export function LessonEditorScreen({ route, navigation }: Props) {
       // VALIDATION_ERROR, so we send the canonical four only.
       const r = await createLesson(subjectId, {
         title,
-        youtubeVideoId: videoId,
+        youtubeVideoId: youtubeUrlFromId(videoId),
         description,
       });
 
@@ -201,7 +202,7 @@ export function LessonEditorScreen({ route, navigation }: Props) {
           title:       formTitle,
           description: formDesc,
         };
-        if (extractedId) patchBody.youtubeVideoId = extractedId;
+        if (extractedId) patchBody.youtubeVideoId = youtubeUrlFromId(extractedId);
         await apiUpdateLesson(lessonId, patchBody);
       } catch (err) {
         if (err instanceof ApiError) toast.error(`Save failed: ${err.message}`);

@@ -166,16 +166,14 @@ export function deleteLesson(id: string): Promise<ApiResult<undefined>> {
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
-// v1.2.0 stores the raw 11-char YouTube video ID. Accept either a pasted URL or
-// a bare ID and return the canonical ID (or null if neither).
+// Extract the 11-char YouTube video ID from any URL format or a bare ID.
 export function youtubeIdFromInput(input: string): string | null {
   const trimmed = input.trim();
   if (!trimmed) return null;
-  // Bare 11-char ID
   if (/^[A-Za-z0-9_-]{11}$/.test(trimmed)) return trimmed;
   const patterns = [
     /youtu\.be\/([A-Za-z0-9_-]{11})/,
-    /youtube\.com\/watch\?v=([A-Za-z0-9_-]{11})/,
+    /youtube\.com\/watch\?(?:.*&)?v=([A-Za-z0-9_-]{11})/,
     /youtube\.com\/embed\/([A-Za-z0-9_-]{11})/,
     /youtube\.com\/shorts\/([A-Za-z0-9_-]{11})/,
   ];
@@ -184,4 +182,11 @@ export function youtubeIdFromInput(input: string): string | null {
     if (m) return m[1];
   }
   return null;
+}
+
+// Build the canonical full URL the backend requires for the youtubeVideoId field.
+// The deployed backend validates that youtubeVideoId is a valid YouTube URL —
+// it rejects bare 11-char IDs with VALIDATION_ERROR.
+export function youtubeUrlFromId(id: string): string {
+  return `https://www.youtube.com/watch?v=${id}`;
 }
