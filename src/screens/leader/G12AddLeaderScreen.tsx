@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator, Pressable, ScrollView,
   StyleSheet, Text, TextInput, View,
@@ -7,6 +7,7 @@ import {
   ArrowLeft, Check, Flag, Plus,
   Search, Send, ShieldCheck, Users, X,
 } from 'lucide-react-native';
+import { useFocusEffect } from '@react-navigation/native';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { AppBar } from '../../components/AppBar';
 import { Avatar } from '../../components/Avatar';
@@ -14,7 +15,9 @@ import { Button } from '../../components/Button';
 import { IconBtn } from '../../components/IconBtn';
 import { SectionHeader } from '../../components/SectionHeader';
 import { DebugPanel } from '../../components/DebugPanel';
-import { listUsers, ApiUser, patchUserRoles, createLeaderUser } from '../../services/userManagement';
+import { listAllCells, getCellById } from '../../services/cellGroups';
+import { patchUserRoles, createLeaderUser } from '../../services/userManagement';
+import { useMemberCache } from '../../store/memberCacheStore';
 import { ApiError } from '../../services/api';
 import { toast } from '../../store/uiStore';
 import type { Colors } from '../../theme/colors';
@@ -25,72 +28,104 @@ interface Props {
   onSubmit: () => void;
 }
 
-type Mode     = 'promote' | 'create';
-type RoleId   = 'g12' | 'leader';
+type Mode   = 'promote' | 'create';
+type RoleId = 'g12' | 'leader';
+
+interface MemberEntry {
+  uid:      string;
+  name:     string;
+  email:    string;
+  role?:    string;
+  photoUrl?: string | null;
+}
 
 const ROLES: { id: RoleId; label: string; sub: string; Icon: any }[] = [
-  { id: 'leader', label: 'Leader',     sub: 'Can run one cell + file its reports.',       Icon: Flag        },
-  { id: 'g12',    label: 'G12 Leader', sub: 'Can oversee leaders + create cell groups.', Icon: ShieldCheck },
+  { id: 'leader', label: 'Leader',     sub: 'Can run one cell + file its reports.',        Icon: Flag        },
+  { id: 'g12',    label: 'G12 Leader', sub: 'Can oversee leaders + create cell groups.',  Icon: ShieldCheck },
 ];
 
 export function G12AddLeaderScreen({ onBack, onSubmit }: Props) {
-  const colors = useColors();
-  const styles = useThemedStyles(createStyles);
+  const colors    = useColors();
+  const styles    = useThemedStyles(createStyles);
+  const cacheGet  = useMemberCache((s) => s.get);
+  const cacheAll  = useMemberCache((s) => s.cache);
 
-  const [mode,       setMode]       = useState<Mode>('promote');
-  const [role,       setRole]       = useState<RoleId>('leader');
+  const [mode,        setMode]        = useState<Mode>('promote');
+  const [role,        setRole]        = useState<RoleId>('leader');
 
   // ── Promote tab ──────────────────────────────────────────────────────────────
   const [q,           setQ]           = useState('');
-  const [results,     setResults]     = useState<ApiUser[]>([]);
-  const [searching,   setSearching]   = useState(false);
-  const [searchError, setSearchError] = useState<string | null>(null);
+  const [allMembers,  setAllMembers]  = useState<MemberEntry[]>([]);
+  const [loadingMembers, setLoadingMembers] = useState(false);
   const [selectedId,  setSelectedId]  = useState<string | null>(null);
 
   // ── Create tab ───────────────────────────────────────────────────────────────
   const [firstName, setFirstName] = useState('');
   const [lastName,  setLastName]  = useState('');
   const [email,     setEmail]     = useState('');
-  const [phone,     setPhone]     = useState('');
-
-
-  // Debounced member search with client-side filter fallback
-  useEffect(() => {
-    const q2 = q.trim();
-    if (!q2) { setResults([]); setSearchError(null); return; }
-    const timer = setTimeout(async () => {
-      setSearching(true);
-      setSearchError(null);
-      try {
-        const result = await listUsers({ q: q2, status: 'approved' });
-        const raw = result.data as any;
-        const all: ApiUser[] = Array.isArray(raw)
-          ? raw
-          : (raw?.items ?? raw?.users ?? []);
-        // Client-side filter as fallback (backend may not honour q param)
-        const qLower = q2.toLowerCase();
-        const filtered = all.filter((u) => {
-          const name  = `${u.firstName} ${u.lastName}`.toLowerCase();
-          const email = (u.email ?? '').toLowerCase();
-          return name.includes(qLower) || email.includes(qLower);
-        });
-        setResults(filtered);
-      } catch (err: any) {
-        setResults([]);
-        if (err?.code === 'FORBIDDEN' || err?.status === 403) {
-          setSearchError('Member search requires admin access. Ask an admin to find and promote members.');
-        }
-      } finally {
-        setSearching(false);
-      }
-    }, 400);
-    return () => clearTimeout(timer);
-  }, [q]);
-
-  const selectedUser = results.find((r) => r.uid === selectedId) ?? null;
-
+  const [password,  setPassword]  = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [password,   setPassword]   = useState('');
+
+  // Load all cell members from G12's cells (avoids admin-only listUsers endpoint)
+  useFocusEffect(
+    useCallback(() => {
+      let cancelled = false;
+      const load = async () => {
+        setLoadingMembers(true);
+        try {
+          const cellsRes = await listAllCells();
+          const raw = cellsRes.data as any;
+          const cells = Array.isArray(raw) ? raw : (raw?.items ?? raw?.cells ?? []);
+
+          // Collect all unique member UIDs across all cells
+          const uidSet = new Set<string>();
+          for (const cell of cells) {
+            if (cell.state === 'archived') continue;
+            try {
+              const detail = await getCellById(cell.id);
+              const members: any[] = detail.data.members ?? [];
+              for (const m of members) {
+                const uid = typeof m === 'string' ? m : m?.uid;
+                if (uid) uidSet.add(uid);
+              }
+            } catch { /* skip inaccessible cells */ }
+          }
+
+          if (cancelled) return;
+
+          // Resolve names from memberCacheStore; fall back to UID prefix
+          const entries: MemberEntry[] = Array.from(uidSet).map((uid) => {
+            const cached = cacheGet(uid);
+            return {
+              uid,
+              name:     cached ? `${cached.firstName} ${cached.lastName}`.trim() : `Member ${uid.slice(0, 6)}`,
+              email:    cached?.email ?? '',
+              role:     cached?.role  ?? '',
+              photoUrl: cached?.photoUrl,
+            };
+          });
+
+          setAllMembers(entries);
+        } catch {
+          setAllMembers([]);
+        } finally {
+          if (!cancelled) setLoadingMembers(false);
+        }
+      };
+      load();
+      return () => { cancelled = true; };
+    }, [cacheAll]),
+  );
+
+  // Client-side filter
+  const filtered: MemberEntry[] = q.trim()
+    ? allMembers.filter((m) => {
+        const qL = q.toLowerCase();
+        return m.name.toLowerCase().includes(qL) || m.email.toLowerCase().includes(qL);
+      })
+    : allMembers;
+
+  const selectedUser = allMembers.find((m) => m.uid === selectedId) ?? null;
 
   const canSubmitPromote = !!selectedId;
   const canSubmitCreate  = firstName.trim().length > 0 && email.trim().length > 0 && password.trim().length >= 8;
@@ -101,8 +136,7 @@ export function G12AddLeaderScreen({ onBack, onSubmit }: Props) {
       setSubmitting(true);
       try {
         await patchUserRoles(selectedId, { add: [role] });
-        const name = selectedUser ? `${selectedUser.firstName} ${selectedUser.lastName}`.trim() : 'Member';
-
+        const name = selectedUser?.name || 'Member';
         toast.success(`${name} promoted to ${role === 'g12' ? 'G12 Leader' : 'Leader'}.`);
         onSubmit();
       } catch (err) {
@@ -120,14 +154,13 @@ export function G12AddLeaderScreen({ onBack, onSubmit }: Props) {
       if (!canSubmitCreate) { toast.error('First name, email and password (8+ chars) are required.'); return; }
       setSubmitting(true);
       try {
-        const newUser = await createLeaderUser({
-          firstName: firstName.trim(),
-          lastName:  lastName.trim(),
-          email:     email.trim(),
+        await createLeaderUser({
+          firstName:       firstName.trim(),
+          lastName:        lastName.trim(),
+          email:           email.trim(),
           initialPassword: password.trim(),
           role,
         });
-
         toast.success(`${role === 'g12' ? 'G12 Leader' : 'Leader'} account created. They can sign in immediately.`);
         onSubmit();
       } catch (err) {
@@ -180,41 +213,43 @@ export function G12AddLeaderScreen({ onBack, onSubmit }: Props) {
         {/* ── Promote tab ─────────────────────────────────────────────────── */}
         {mode === 'promote' && (
           <>
+            {/* Search / filter */}
             <View style={styles.searchWrap}>
               <Search size={16} color={colors.bodyGreen} />
               <TextInput
                 value={q}
-                onChangeText={(t) => { setQ(t); setSelectedId(null); setSearchError(null); }}
-                placeholder="Search members by name or email…"
+                onChangeText={(t) => { setQ(t); setSelectedId(null); }}
+                placeholder="Filter members by name or email…"
                 placeholderTextColor={colors.muted}
                 style={styles.searchInput}
                 autoCapitalize="none"
                 autoCorrect={false}
-                autoFocus
               />
-              {searching ? (
-                <ActivityIndicator size="small" color={colors.bodyGreen} />
-              ) : q.length > 0 ? (
-                <Pressable onPress={() => { setQ(''); setResults([]); }} hitSlop={8}>
+              {q.length > 0 && (
+                <Pressable onPress={() => { setQ(''); }} hitSlop={8}>
                   <X size={14} color={colors.bodyGreen} />
                 </Pressable>
-              ) : null}
+              )}
             </View>
 
-            {searchError && (
-              <View style={{ backgroundColor: colors.warningBg, borderColor: '#F3DAA8', borderWidth: 1, borderRadius: 12, padding: 12 }}>
-                <Text style={{ fontSize: 12, color: colors.warning, fontWeight: '600', lineHeight: 17 }}>{searchError}</Text>
+            {loadingMembers ? (
+              <View style={{ alignItems: 'center', paddingVertical: 24 }}>
+                <ActivityIndicator color={colors.bodyGreen} />
+                <Text style={[styles.muted, { marginTop: 8 }]}>Loading cell members…</Text>
               </View>
-            )}
-
-            {results.length > 0 && (
+            ) : filtered.length === 0 ? (
+              <Text style={[styles.muted, { textAlign: 'center', marginTop: 12 }]}>
+                {allMembers.length === 0
+                  ? 'No cell members found. Add members to your cells first.'
+                  : `No members match "${q.trim()}".`}
+              </Text>
+            ) : (
               <>
                 <Text style={styles.eyebrow}>
-                  {results.length} result{results.length === 1 ? '' : 's'}
+                  {filtered.length} member{filtered.length !== 1 ? 's' : ''}
                 </Text>
                 <View style={styles.listCard}>
-                  {results.map((m, i) => {
-                    const name       = `${m.firstName} ${m.lastName}`.trim();
+                  {filtered.map((m, i) => {
                     const isSelected = selectedId === m.uid;
                     return (
                       <Pressable
@@ -222,14 +257,15 @@ export function G12AddLeaderScreen({ onBack, onSubmit }: Props) {
                         onPress={() => setSelectedId(isSelected ? null : m.uid)}
                         style={[
                           styles.listRow,
-                          i < results.length - 1 && styles.listRowBorder,
+                          i < filtered.length - 1 && styles.listRowBorder,
                           isSelected && styles.listRowActive,
                         ]}
                       >
-                        <Avatar size={36} name={name} />
+                        <Avatar size={36} name={m.name} photoUri={m.photoUrl ?? undefined} />
                         <View style={styles.grow}>
-                          <Text style={styles.title}>{name}</Text>
-                          <Text style={styles.muted}>{m.email}</Text>
+                          <Text style={styles.title}>{m.name}</Text>
+                          {m.email ? <Text style={styles.muted}>{m.email}</Text> : null}
+                          {m.role ? <Text style={styles.roleChip}>{m.role}</Text> : null}
                         </View>
                         {isSelected ? (
                           <View style={styles.tickActive}>
@@ -243,18 +279,6 @@ export function G12AddLeaderScreen({ onBack, onSubmit }: Props) {
                   })}
                 </View>
               </>
-            )}
-
-            {q.trim().length > 0 && !searching && results.length === 0 && (
-              <Text style={[styles.muted, { textAlign: 'center', marginTop: 12 }]}>
-                No members found for "{q.trim()}".
-              </Text>
-            )}
-
-            {!q.trim() && (
-              <Text style={[styles.muted, { textAlign: 'center', marginTop: 12 }]}>
-                Search a name or email to find a TCCR member.
-              </Text>
             )}
           </>
         )}
@@ -319,7 +343,7 @@ export function G12AddLeaderScreen({ onBack, onSubmit }: Props) {
 
         {/* ── Role selection (shared) ──────────────────────────────────────── */}
         <View style={styles.sectionHead}>
-          <SectionHeader title="Role" />
+          <SectionHeader title="Promote to role" />
         </View>
         {ROLES.map(({ id, label, sub, Icon }) => {
           const active = role === id;
@@ -343,7 +367,7 @@ export function G12AddLeaderScreen({ onBack, onSubmit }: Props) {
           );
         })}
 
-        <DebugPanel tags={['users.list', 'users.patchRoles', 'users.create']} title="Add leader debug" />
+        <DebugPanel tags={['cells.listAll', 'cells.getById', 'users.patchRoles', 'users.create']} title="Add leader debug" />
       </ScrollView>
 
       <View style={styles.footer}>
@@ -392,42 +416,43 @@ const createStyles = (colors: Colors) => StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
     borderWidth: 1.5, borderColor: colors.primary, backgroundColor: colors.surface,
   },
-  segActive:    { backgroundColor: colors.brand, borderColor: colors.brand },
-  segText:      { fontSize: 13, fontWeight: '600', color: colors.primary },
-  segTextActive:{ color: colors.white },
+  segActive:     { backgroundColor: colors.brand, borderColor: colors.brand },
+  segText:       { fontSize: 13, fontWeight: '600', color: colors.primary },
+  segTextActive: { color: colors.white },
 
   searchWrap: {
     flexDirection: 'row', alignItems: 'center', gap: 8,
     backgroundColor: colors.surface, borderColor: colors.stroke, borderWidth: 1,
     borderRadius: 12, paddingHorizontal: 14, height: 48,
   },
-  searchInput:{ flex: 1, fontSize: 14, color: colors.primary, padding: 0 },
+  searchInput: { flex: 1, fontSize: 14, color: colors.primary, padding: 0 },
 
-  eyebrow:    { fontSize: 10, fontWeight: '600', color: colors.bodyGreen, letterSpacing: 0.6, textTransform: 'uppercase', marginTop: 4 },
-  title:      { fontSize: 13, fontWeight: '700', color: colors.primary },
-  muted:      { fontSize: 11, color: colors.bodyGreen },
-  grow:       { flex: 1, minWidth: 0 },
+  eyebrow:  { fontSize: 10, fontWeight: '600', color: colors.bodyGreen, letterSpacing: 0.6, textTransform: 'uppercase', marginTop: 4 },
+  title:    { fontSize: 13, fontWeight: '700', color: colors.primary },
+  muted:    { fontSize: 11, color: colors.bodyGreen },
+  roleChip: { fontSize: 10, color: colors.muted, marginTop: 2, textTransform: 'capitalize' },
+  grow:     { flex: 1, minWidth: 0 },
 
-  listCard:        { backgroundColor: colors.surface, borderColor: colors.stroke, borderWidth: 1, borderRadius: 14, overflow: 'hidden' },
-  listRow:         { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12 },
-  listRowBorder:   { borderBottomColor: colors.stroke2, borderBottomWidth: StyleSheet.hairlineWidth },
-  listRowActive:   { backgroundColor: 'rgba(188,233,85,0.12)' },
-  tickActive:      { width: 22, height: 22, borderRadius: 11, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
+  listCard:      { backgroundColor: colors.surface, borderColor: colors.stroke, borderWidth: 1, borderRadius: 14, overflow: 'hidden' },
+  listRow:       { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12 },
+  listRowBorder: { borderBottomColor: colors.stroke2, borderBottomWidth: StyleSheet.hairlineWidth },
+  listRowActive: { backgroundColor: 'rgba(188,233,85,0.12)' },
+  tickActive:    { width: 22, height: 22, borderRadius: 11, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
 
   inputWrap: {
     flexDirection: 'row', alignItems: 'center', gap: 8,
     backgroundColor: colors.surface, borderColor: colors.stroke, borderWidth: 1,
     borderRadius: 12, paddingHorizontal: 14, height: 48,
   },
-  input:      { flex: 1, fontSize: 14, color: colors.primary, padding: 0 },
+  input: { flex: 1, fontSize: 14, color: colors.primary, padding: 0 },
 
-  roleCard:      { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.surface, borderColor: colors.stroke, borderWidth: 1, borderRadius: 14, padding: 12, marginBottom: 8 },
-  roleCardActive:{ borderColor: colors.primary, borderWidth: 2, backgroundColor: 'rgba(188,233,85,0.10)' },
-  radio:         { width: 18, height: 18, borderRadius: 9, borderColor: colors.stroke, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
-  radioActive:   { borderColor: colors.primary },
-  radioDot:      { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.primary },
-  roleIco:       { width: 36, height: 36, borderRadius: 10, backgroundColor: colors.lightGray, alignItems: 'center', justifyContent: 'center' },
-  roleIcoActive: { backgroundColor: colors.accent },
+  roleCard:       { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.surface, borderColor: colors.stroke, borderWidth: 1, borderRadius: 14, padding: 12, marginBottom: 8 },
+  roleCardActive: { borderColor: colors.primary, borderWidth: 2, backgroundColor: 'rgba(188,233,85,0.10)' },
+  radio:          { width: 18, height: 18, borderRadius: 9, borderColor: colors.stroke, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
+  radioActive:    { borderColor: colors.primary },
+  radioDot:       { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.primary },
+  roleIco:        { width: 36, height: 36, borderRadius: 10, backgroundColor: colors.lightGray, alignItems: 'center', justifyContent: 'center' },
+  roleIcoActive:  { backgroundColor: colors.accent },
 
   footer: {
     flexDirection: 'row', gap: 8,
