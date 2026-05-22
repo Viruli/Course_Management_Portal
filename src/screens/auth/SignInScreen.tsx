@@ -10,6 +10,7 @@ import { AppleLogo, GoogleLogo } from '../../components/BrandLogos';
 import type { Colors } from '../../theme/colors';
 import { useColors, useThemedStyles } from '../../theme/useThemedStyles';
 import { loginUser, trackLoginFailure } from '../../services/auth';
+import { useGoogleSignIn, GOOGLE_SIGN_IN_CANCELLED } from '../../services/googleSignIn';
 import { registerFcmToken } from '../../services/profile';
 import { ApiError } from '../../services/api';
 import { useAppStore } from '../../store/appStore';
@@ -43,6 +44,8 @@ export function SignInScreen({ onSubmit, onSwitchToSignUp, onBack, onForgotPassw
 
   const setRole    = useAppStore((s) => s.setRole);
   const setProfile = useProfileStore((s) => s.setProfile);
+
+  const { ready: googleReady, signIn: googleSignIn } = useGoogleSignIn();
 
   const [email, setEmail]       = useState('');
   const [password, setPassword] = useState('');
@@ -91,6 +94,35 @@ export function SignInScreen({ onSubmit, onSwitchToSignUp, onBack, onForgotPassw
         }
       } else {
         toast.error('Something went wrong. Please try again.');
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleGoogle = async () => {
+    if (submitting) return;
+    setSubmitting(true);
+    setAuthError(null);
+    try {
+      const { role, profile } = await googleSignIn('en');
+      setProfile(profile);
+      setRole(role);
+      registerFcmToken('expo-go-stub-token');
+      onSubmit();
+    } catch (err) {
+      const message = (err as Error).message;
+      if (message === GOOGLE_SIGN_IN_CANCELLED) return;
+      if ((err as { code?: string }).code === 'ACCOUNT_NOT_APPROVED') {
+        setAuthError(message);
+      } else if (err instanceof ApiError) {
+        if (err.code === 'NETWORK_ERROR' || err.code === 'TIMEOUT') {
+          toast.error("Couldn't reach the server. Check your connection.");
+        } else {
+          setAuthError(err.message);
+        }
+      } else {
+        setAuthError(message || 'Google sign-in failed. Please try again.');
       }
     } finally {
       setSubmitting(false);
@@ -159,14 +191,15 @@ export function SignInScreen({ onSubmit, onSwitchToSignUp, onBack, onForgotPassw
           <View style={styles.socialStack}>
             <Pressable
               style={styles.socialBtn}
-              onPress={() => toast.info('Apple sign-in requires an updated app build.')}
+              onPress={() => toast.info('Apple sign-in requires a dev build — coming soon.')}
             >
               <AppleLogo size={18} color={colors.primary} />
               <Text style={styles.socialBtnText}>Continue with Apple</Text>
             </Pressable>
             <Pressable
-              style={styles.socialBtn}
-              onPress={() => toast.info('Google sign-in requires an updated app build.')}
+              style={[styles.socialBtn, (!googleReady || submitting) && { opacity: 0.6 }]}
+              disabled={!googleReady || submitting}
+              onPress={handleGoogle}
             >
               <GoogleLogo size={18} />
               <Text style={styles.socialBtnText}>Continue with Google</Text>

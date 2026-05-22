@@ -10,7 +10,11 @@ import { AppBar } from '../../components/AppBar';
 import type { Colors } from '../../theme/colors';
 import { useColors, useThemedStyles } from '../../theme/useThemedStyles';
 import { registerMember } from '../../services/auth';
+import { useGoogleSignIn, GOOGLE_SIGN_IN_CANCELLED } from '../../services/googleSignIn';
+import { registerFcmToken } from '../../services/profile';
 import { ApiError } from '../../services/api';
+import { useAppStore } from '../../store/appStore';
+import { useProfileStore } from '../../store/profileStore';
 import { toast } from '../../store/uiStore';
 import { DebugPanel } from '../../components/DebugPanel';
 
@@ -28,6 +32,10 @@ type FieldName = 'firstName' | 'lastName' | 'email' | 'password' | 'confirm';
 export function SignUpScreen({ onSubmit, onSwitchToSignIn, onBack }: Props) {
   const colors = useColors();
   const styles = useThemedStyles(createStyles);
+
+  const setRole    = useAppStore((s) => s.setRole);
+  const setProfile = useProfileStore((s) => s.setProfile);
+  const { ready: googleReady, signIn: googleSignIn } = useGoogleSignIn();
 
   const [firstName, setFirstName] = useState('');
   const [lastName,  setLastName]  = useState('');
@@ -99,6 +107,36 @@ export function SignUpScreen({ onSubmit, onSwitchToSignIn, onBack }: Props) {
     }
   };
 
+  // "Continue with Google" on sign-up: federated auth creates the user
+  // server-side on first hit (per spec — "New user (first time Google login)
+  // creates Firebase Auth account, creates Firestore user doc"), so this is
+  // identical to the sign-in flow — no separate registration step needed.
+  const handleGoogle = async () => {
+    if (submitting) return;
+    setSubmitting(true);
+    try {
+      const { role, profile } = await googleSignIn('en');
+      setProfile(profile);
+      setRole(role);
+      registerFcmToken('expo-go-stub-token');
+      onSubmit();
+    } catch (err) {
+      const message = (err as Error).message;
+      if (message === GOOGLE_SIGN_IN_CANCELLED) return;
+      if (err instanceof ApiError) {
+        if (err.code === 'NETWORK_ERROR' || err.code === 'TIMEOUT') {
+          toast.error("Couldn't reach the server. Check your connection.");
+        } else {
+          toast.error(err.message);
+        }
+      } else {
+        toast.error(message || 'Google sign-in failed. Please try again.');
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   return (
     <ScreenContainer edges={['top', 'bottom']} scroll contentStyle={styles.scrollContent}>
       <AppBar
@@ -159,14 +197,15 @@ export function SignUpScreen({ onSubmit, onSwitchToSignIn, onBack }: Props) {
           <View style={styles.socialStack}>
             <Pressable
               style={styles.socialBtn}
-              onPress={() => toast.info('Apple sign-in requires an updated app build.')}
+              onPress={() => toast.info('Apple sign-in requires a dev build — coming soon.')}
             >
               <AppleLogo size={18} color={colors.primary} />
               <Text style={styles.socialBtnText}>Continue with Apple</Text>
             </Pressable>
             <Pressable
-              style={styles.socialBtn}
-              onPress={() => toast.info('Google sign-in requires an updated app build.')}
+              style={[styles.socialBtn, (!googleReady || submitting) && { opacity: 0.6 }]}
+              disabled={!googleReady || submitting}
+              onPress={handleGoogle}
             >
               <GoogleLogo size={18} />
               <Text style={styles.socialBtnText}>Continue with Google</Text>
