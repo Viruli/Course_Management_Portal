@@ -29,7 +29,16 @@ EXPO_PUBLIC_FIREBASE_PROJECT_ID=...
 EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET=...
 EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=...
 EXPO_PUBLIC_FIREBASE_APP_ID=...
+
+# Google OAuth — required for "Continue with Google" buttons
+# (federated sign-in via expo-auth-session). Get from Google Cloud Console.
+# WEB client ID is required; iOS/Android client IDs are optional polish.
+EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID=...
+EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID=...
+EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID=...
 ```
+
+**Apple sign-in note:** the Apple button on Sign In / Sign Up is still stubbed (toasts "requires a dev build — coming soon"). The native `@invertase/react-native-apple-authentication` flow described in the backend team's federated-auth spec needs a custom dev client, which conflicts with the Expo Go constraint. Wire it up via `expo-apple-authentication` (requires dev build) or `expo-auth-session`'s Apple Web provider when that constraint is lifted — the backend bridge (`signInWithApple()` in `src/services/auth.ts`) is already in place.
 
 ## Common commands
 
@@ -57,14 +66,16 @@ npx expo install --fix
 
 ### Role-based routing
 
-`src/store/appStore.ts` holds a single `role` (`'public' | 'student' | 'admin' | 'super'`). `RootNavigator` switches the entire navigator tree:
+`src/store/appStore.ts` holds a single `role` (`'public' | 'member' | 'student' | 'leader' | 'g12' | 'admin' | 'super'`) plus `publicStep` (`'language' | 'splash' | 'onboarding' | 'signin' | 'signup' | 'pending'`). `RootNavigator` switches the entire navigator tree:
 
-- `'public'` → `AuthFlow` (Splash / Onboarding / SignIn / SignUp / Pending)
+- `'public'` → `AuthFlow` (Language / Splash / Onboarding / SignIn / SignUp / Pending)
+- `'member'` → `MemberTabs`
+- `'leader'` and `'g12'` → `LeaderTabs` (G12 reuses the leader tabs; screens branch on role internally)
 - `'student'` → `StudentTabs`
 - `'admin'` → `AdminTabs`
 - `'super'` → `SuperAdminTabs`
 
-**Role naming:** the API returns `role: 'super_admin'`; the app uses `'super'`. `toAppRole()` in `src/services/auth.ts` handles the mapping at sign-in time.
+**Role resolution:** the API returns `roles: string[]` (multi-role per TCCR v2 §1.9). `toAppRole()` in `src/services/auth.ts` picks the highest-privilege one: `super_admin > admin > g12 > leader > student > member`. The API's `super_admin` is mapped to `'super'` in app state.
 
 Sign-in is now fully wired via Firebase: `loginUser(email, password)` in `src/services/auth.ts` calls Firebase `signInWithEmailAndPassword`, then `GET /me` to fetch the API profile. On backend 5xx, it falls back to reading the role from the Firebase JWT custom claims so admin sign-in survives a crashed backend. Demo accounts (still usable against mock data):
 
@@ -86,6 +97,8 @@ Firebase JS SDK (`firebase@^12`) — no native modules, keeping Expo Go compatib
 Token handling: `getAuthToken()` calls `auth.currentUser?.getIdToken()` on every request — no local token storage. A `401` response with `TOKEN_REVOKED` or `INVALID_TOKEN` triggers `handleRevoked()` → force sign-out and reset to `'public'`.
 
 Sign-out: `performLogout()` → POST `/auth/logout` + Firebase `signOut()` + clear `profileStore` + reset role. Offline fallback toasts `'Signed out locally. Session will expire within 1 hour.'`
+
+**Google sign-in** (Sign In / Sign Up screens): `useGoogleSignIn()` in `src/services/googleSignIn.ts` wraps `expo-auth-session/providers/google` so we stay Expo Go-compatible. The hook opens the OAuth dialog, posts the ID token to `POST /auth/federated/google`, then exchanges the returned custom token via Firebase `signInWithCustomToken`. Gotchas: `Google.useAuthRequest` calls `invariant(typeof clientId === 'string')` inside a `useMemo`, so when the matching `EXPO_PUBLIC_GOOGLE_*_CLIENT_ID` env var is missing we pass a `STUB_CLIENT_ID` to keep the hook construct-safe and gate the actual sign-in behind `IS_CONFIGURED`. User-cancelled flows throw the `GOOGLE_SIGN_IN_CANCELLED` sentinel — screens swallow it silently rather than showing a toast.
 
 ### API service layer
 
@@ -111,7 +124,13 @@ Currently wired service files:
 | `admins.ts` | admin roster fetches used by super-admin screens |
 | `auditLog.ts` | super-admin-only paginated audit log (category/action/target filters + CSV export) |
 | `attachments.ts` | file upload / download |
-| `storage.ts` | persistent local caching |
+| `cellGroups.ts` | TCCR Cell Groups CRUD (create, list, member add/remove, fetch detail) |
+| `cellReports.ts` | weekly cell report submit / fetch / list |
+| `roleRequests.ts` | member → leader / G12 promotion request flow |
+| `notifications.ts` | FCM token registration (Expo Go stub today) |
+| `googleSignIn.ts` | `useGoogleSignIn()` hook — federated Google OAuth via `expo-auth-session` |
+| `draftStore.ts` | AsyncStorage drafts for cell reports (currently the only persisted state) |
+| `storage.ts` | Firebase Storage uploads (course covers, avatars) — not local caching |
 | `getAuthToken.ts` | convenience wrapper for Firebase ID token |
 | `firebase.ts` | Firebase app initialisation (Auth, Storage) |
 
@@ -175,7 +194,7 @@ Hidden automatically when `debugStore.enabled` is false or the tag has no entrie
 
 ### State (Zustand stores)
 
-All in `src/store/`. No persistence layer yet — all stores are in-memory only.
+All in `src/store/`. Stores are in-memory only; the one piece of persisted state is cell-report drafts via `src/services/draftStore.ts` (AsyncStorage).
 
 - `appStore` — current role + `publicStep` (which auth screen to show)
 - `profileStore` — dual-layer: real `apiProfile` (populated at sign-in) **and** mock `profiles` per role. Not-yet-wired screens still render mock data.
@@ -183,6 +202,7 @@ All in `src/store/`. No persistence layer yet — all stores are in-memory only.
 - `approvalsStore` — registration + enrolment queues; approve/reject mutates here. Includes `approveAllEnrolments()` for batch approval (returns `{ approved, failed }`).
 - `notificationsStore` — keyed by audience (`'student'` / `'admin'`), with read-state
 - `courseBuilderStore` — in-progress course; shared between `CourseBuilderScreen` and `LessonEditorScreen`
+- `memberCacheStore` — uid → display info cache populated when leaders/G12 search for users. Needed because `GET /users/:uid` returns 403 for non-admins, so cell-detail screens fall back to this cache for member names/photos.
 - `themeStore` — user preference (`light | dark | system`) + resolved OS scheme
 - `uiStore` — toast queue. Use `toast.success(msg) / toast.info(msg) / toast.error(msg)` from anywhere (non-hook-safe)
 - `debugStore` — API call log; dev tooling only
@@ -218,6 +238,10 @@ Never import colours at module scope — `StyleSheet.create` runs once at load a
 ### Path alias
 
 `tsconfig.json` maps `@/*` → `./src/*`. Use `@/services/api` instead of relative paths when importing across feature boundaries.
+
+### Cell Groups module (TCCR v2)
+
+Screens live under `src/screens/leader/` (leaders + G12 — G12 view is largely read-only with extra "add leader" affordance) and `src/screens/member/` (members see their assigned cell + bible content). Cell-detail screens for non-admins cannot call `GET /users/:uid` (403) — they resolve member names/photos via `memberCacheStore`, populated when the leader searches for users during cell creation or member add. Cell report drafts are saved to AsyncStorage via `src/services/draftStore.ts` so a half-filled weekly report survives an app reload.
 
 ### Course Builder hierarchy
 

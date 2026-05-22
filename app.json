@@ -36,7 +36,8 @@
           "photosPermission": "Allow CMP to choose a profile photo from your library."
         }
       ],
-      "@react-native-community/datetimepicker"
+      "@react-native-community/datetimepicker",
+      "expo-web-browser"
     ]
   }
 }
