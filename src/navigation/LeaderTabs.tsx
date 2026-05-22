@@ -18,6 +18,7 @@ import { LeaderAddMembersScreen } from '../screens/leader/LeaderAddMembersScreen
 import { LeaderReportFormScreen } from '../screens/leader/LeaderReportFormScreen';
 import { LeaderReportViewScreen } from '../screens/leader/LeaderReportViewScreen';
 import { G12AddLeaderScreen } from '../screens/leader/G12AddLeaderScreen';
+import { G12ManageLeadersScreen } from '../screens/leader/G12ManageLeadersScreen';
 import { MemberBibleScreen } from '../screens/member/MemberBibleScreen';
 import { MemberRequestPendingScreen } from '../screens/member/MemberRequestPendingScreen';
 import { MemberProfileScreen } from '../screens/member/MemberProfileScreen';
@@ -77,7 +78,7 @@ function LeaderMain({ navigation }: any) {
             onBell={() => navigation.navigate('Notifications')}
             onProfile={() => setTab('profile')}
             onCreateCell={() => navigation.navigate('CreateCell')}
-            onAddLeader={() => navigation.navigate('AddLeader')}
+            onAddLeader={() => navigation.navigate('ManageLeaders')}
             onOpenHistory={() => navigation.navigate('CellDetail', { cellId: 'mc1' })}
             onOpenCells={() => setTab('cells')}
           />
@@ -86,7 +87,7 @@ function LeaderMain({ navigation }: any) {
           <LeaderCellsScreen
             isG12={isG12}
             onOpenDashboard={() => setTab('home')}
-            onAddLeader={() => navigation.navigate('AddLeader')}
+            onAddLeader={() => navigation.navigate('ManageLeaders')}
             onCreateCell={() => navigation.navigate('CreateCell')}
             onOpenMyCell={(id) => navigation.navigate('CellDetail', { cellId: id })}
             onOpenViewOnly={(id) => navigation.navigate('CellViewOnly', { cellId: id })}
@@ -210,6 +211,15 @@ export function LeaderTabs() {
             cellId={(route.params as any)?.cellId}
             reportId={(route.params as any)?.reportId}
             onBack={() => navigation.goBack()}
+          />
+        )}
+      </Stack.Screen>
+
+      <Stack.Screen name="ManageLeaders">
+        {({ navigation }) => (
+          <G12ManageLeadersScreen
+            onBack={() => navigation.goBack()}
+            onAddLeader={() => navigation.navigate('AddLeader')}
           />
         )}
       </Stack.Screen>

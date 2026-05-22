@@ -82,7 +82,7 @@ export function LeaderDashboardScreen({
           <View style={styles.heroGlow} pointerEvents="none" />
           <View style={styles.titleBar}>
             <View>
-              <Text style={styles.brand}>Leader</Text>
+              <Text style={styles.brand}>{isG12 ? 'Welcome G12 Leader' : 'Leader'}</Text>
               <Text style={styles.heroSub}>{heroSub}</Text>
             </View>
             <View style={styles.titleBarActions}>
@@ -144,8 +144,8 @@ export function LeaderDashboardScreen({
               <Pressable style={[styles.qaTile, styles.qaSecondary, { flex: 1 }]} onPress={onAddLeader}>
                 <View style={styles.qaIcoLime}><UserPlus size={18} color={colors.brand} /></View>
                 <View style={styles.grow}>
-                  <Text style={styles.qaTitleSec}>Add leader</Text>
-                  <Text style={styles.qaSubSec}>Promote or invite</Text>
+                  <Text style={styles.qaTitleSec}>Manage leaders</Text>
+                  <Text style={styles.qaSubSec}>Add or demote</Text>
                 </View>
               </Pressable>
             )}
