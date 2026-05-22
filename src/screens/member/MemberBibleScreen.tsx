@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import {
   BookOpen, Video, Paperclip, Award, GraduationCap, Lock, ArrowRight,
@@ -6,6 +6,9 @@ import {
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { AppBar } from '../../components/AppBar';
 import { Button } from '../../components/Button';
+import { ProfileCompletionModal, type MissingField } from '../../components/ProfileCompletionModal';
+import { useProfileStore } from '../../store/profileStore';
+import { useProfileCompletionStore } from '../../store/profileCompletionStore';
 import type { Colors } from '../../theme/colors';
 import { useColors, useThemedStyles } from '../../theme/useThemedStyles';
 
@@ -29,6 +32,37 @@ export function MemberBibleScreen({ onRequestStudent }: Props) {
   const colors = useColors();
   const styles = useThemedStyles(createStyles);
 
+  const apiProfile  = useProfileStore((s) => s.apiProfile);
+  const completion  = useProfileCompletionStore();
+
+  const [modalOpen, setModalOpen] = useState(false);
+
+  // Profile-completeness check: read apiProfile first, fall back to the local
+  // completion draft (filled via the modal). When the backend adds gender /
+  // address / qualifications to GET /me, swap the `false` literals for the
+  // matching apiProfile fields.
+  const missing: MissingField[] = [];
+  if (!apiProfile?.profilePhotoUrl && !completion.photoUri)                          missing.push('photo');
+  if (!completion.gender)                                                            missing.push('gender');
+  if (!completion.address)                                                           missing.push('address');
+  if (!completion.educationalQualificationsFile)                                     missing.push('qualifications');
+
+  const handleRequest = () => {
+    if (missing.length > 0) {
+      setModalOpen(true);
+      return;
+    }
+    onRequestStudent();
+  };
+
+  const handleModalSubmit = () => {
+    setModalOpen(false);
+    onRequestStudent();
+  };
+
+  const displayName =
+    `${apiProfile?.firstName ?? ''} ${apiProfile?.lastName ?? ''}`.trim() || 'Member';
+
   return (
     <ScreenContainer edges={['top']} bg={colors.pageBg}>
       <AppBar title="Bible School" />
@@ -50,7 +84,7 @@ export function MemberBibleScreen({ onRequestStudent }: Props) {
             full
             variant="lime"
             rightIcon={<ArrowRight size={16} color={colors.primary} />}
-            onPress={onRequestStudent}
+            onPress={handleRequest}
           >
             Request student status
           </Button>
@@ -91,11 +125,20 @@ export function MemberBibleScreen({ onRequestStudent }: Props) {
         <Button
           full
           leftIcon={<GraduationCap size={16} color={colors.primary} />}
-          onPress={onRequestStudent}
+          onPress={handleRequest}
         >
           Become a student
         </Button>
       </View>
+
+      <ProfileCompletionModal
+        visible={modalOpen}
+        missing={missing}
+        existingPhotoUri={apiProfile?.profilePhotoUrl ?? null}
+        existingName={displayName}
+        onClose={() => setModalOpen(false)}
+        onSubmit={handleModalSubmit}
+      />
     </ScreenContainer>
   );
 }
